@@ -558,3 +558,525 @@ func (q *Queries) LockClub(ctx context.Context, slug string) (Club, error) {
 		&i.Cap,
 		&i.EndedAt,
 		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const lockHost = `-- name: LockHost :one
+SELECT probation, trust FROM users WHERE id = $1 FOR UPDATE
+`
+
+type LockHostRow struct {
+	Probation bool
+	Trust     float32
+}
+
+// Locked so two tabs can't both start a read.
+func (q *Queries) LockHost(ctx context.Context, id string) (LockHostRow, error) {
+	row := q.db.QueryRow(ctx, lockHost, id)
+	var i LockHostRow
+	err := row.Scan(&i.Probation, &i.Trust)
+	return i, err
+}
+
+const memberCount = `-- name: MemberCount :one
+SELECT count(*)::int FROM club_members WHERE club_id = $1
+`
+
+func (q *Queries) MemberCount(ctx context.Context, clubID string) (int32, error) {
+	row := q.db.QueryRow(ctx, memberCount, clubID)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const memberStep = `-- name: MemberStep :one
+SELECT s.id FROM club_members m JOIN roadmap_steps s ON s.track_id = m.track_id
+WHERE m.club_id = $1 AND m.user_id = $2 AND s.chapter_id = $3
+`
+
+type MemberStepParams struct {
+	ClubID    string
+	UserID    string
+	ChapterID *string
+}
+
+// The viewer's step for a chapter, for the "post to this chapter" link.
+func (q *Queries) MemberStep(ctx context.Context, arg MemberStepParams) (string, error) {
+	row := q.db.QueryRow(ctx, memberStep, arg.ClubID, arg.UserID, arg.ChapterID)
+	var id string
+	err := row.Scan(&id)
+	return id, err
+}
+
+const memberTrack = `-- name: MemberTrack :one
+SELECT track_id FROM club_members WHERE club_id = $1 AND user_id = $2
+`
+
+type MemberTrackParams struct {
+	ClubID string
+	UserID string
+}
+
+func (q *Queries) MemberTrack(ctx context.Context, arg MemberTrackParams) (string, error) {
+	row := q.db.QueryRow(ctx, memberTrack, arg.ClubID, arg.UserID)
+	var track_id string
+	err := row.Scan(&track_id)
+	return track_id, err
+}
+
+const memberTracks = `-- name: MemberTracks :many
+SELECT track_id FROM club_members WHERE club_id = $1
+`
+
+func (q *Queries) MemberTracks(ctx context.Context, clubID string) ([]string, error) {
+	rows, err := q.db.Query(ctx, memberTracks, clubID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var track_id string
+		if err := rows.Scan(&track_id); err != nil {
+			return nil, err
+		}
+		items = append(items, track_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const members = `-- name: Members :many
+SELECT m.user_id, m.joined_at, u.handle, u.display_name, u.color, u.avatar_path, t.title AS track_title, t.slug AS track_slug
+FROM club_members m JOIN users u ON u.id = m.user_id JOIN tracks t ON t.id = m.track_id
+WHERE m.club_id = $1 ORDER BY m.joined_at, u.handle
+`
+
+type MembersRow struct {
+	UserID      string
+	JoinedAt    time.Time
+	Handle      string
+	DisplayName string
+	Color       string
+	AvatarPath  *string
+	TrackTitle  string
+	TrackSlug   string
+}
+
+func (q *Queries) Members(ctx context.Context, clubID string) ([]MembersRow, error) {
+	rows, err := q.db.Query(ctx, members, clubID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []MembersRow
+	for rows.Next() {
+		var i MembersRow
+		if err := rows.Scan(
+			&i.UserID,
+			&i.JoinedAt,
+			&i.Handle,
+			&i.DisplayName,
+			&i.Color,
+			&i.AvatarPath,
+			&i.TrackTitle,
+			&i.TrackSlug,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const openClubsOfHost = `-- name: OpenClubsOfHost :many
+SELECT c.id, c.slug, c.host_id, c.title, c.authors, c.isbn, c.cover_path, c.question, c.starts_on, c.pace_days, c.cap, c.ended_at, c.created_at, (SELECT count(*) FROM club_chapters ch WHERE ch.club_id = c.id)::int AS chapters
+FROM clubs c WHERE c.host_id = $1 AND c.ended_at IS NULL
+`
+
+type OpenClubsOfHostRow struct {
+	Club     Club
+	Chapters int32
+}
+
+// Reads the host hasn't ended early; Go decides which are still on by their schedule.
+func (q *Queries) OpenClubsOfHost(ctx context.Context, hostID *string) ([]OpenClubsOfHostRow, error) {
+	rows, err := q.db.Query(ctx, openClubsOfHost, hostID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []OpenClubsOfHostRow
+	for rows.Next() {
+		var i OpenClubsOfHostRow
+		if err := rows.Scan(
+			&i.Club.ID,
+			&i.Club.Slug,
+			&i.Club.HostID,
+			&i.Club.Title,
+			&i.Club.Authors,
+			&i.Club.Isbn,
+			&i.Club.CoverPath,
+			&i.Club.Question,
+			&i.Club.StartsOn,
+			&i.Club.PaceDays,
+			&i.Club.Cap,
+			&i.Club.EndedAt,
+			&i.Club.CreatedAt,
+			&i.Chapters,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const openReads = `-- name: OpenReads :many
+SELECT c.id, c.slug, c.host_id, c.title, c.authors, c.isbn, c.cover_path, c.question, c.starts_on, c.pace_days, c.cap, c.ended_at, c.created_at, u.handle AS host_handle, u.display_name AS host_name, u.color AS host_color,
+       u.avatar_path AS host_avatar, u.trust AS host_trust,
+       (SELECT count(*) FROM club_chapters ch WHERE ch.club_id = c.id)::int AS chapters,
+       (SELECT count(*) FROM club_members m WHERE m.club_id = c.id)::int AS members
+FROM clubs c JOIN users u ON u.id = c.host_id
+WHERE c.ended_at IS NULL AND (SELECT count(*) FROM club_members m WHERE m.club_id = c.id) < c.cap
+ORDER BY c.starts_on, c.id
+`
+
+type OpenReadsRow struct {
+	Club       Club
+	HostHandle string
+	HostName   string
+	HostColor  string
+	HostAvatar *string
+	HostTrust  float32
+	Chapters   int32
+	Members    int32
+}
+
+// Reads that may take requests: not ended early, host still there, places left. Go checks the schedule.
+func (q *Queries) OpenReads(ctx context.Context) ([]OpenReadsRow, error) {
+	rows, err := q.db.Query(ctx, openReads)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []OpenReadsRow
+	for rows.Next() {
+		var i OpenReadsRow
+		if err := rows.Scan(
+			&i.Club.ID,
+			&i.Club.Slug,
+			&i.Club.HostID,
+			&i.Club.Title,
+			&i.Club.Authors,
+			&i.Club.Isbn,
+			&i.Club.CoverPath,
+			&i.Club.Question,
+			&i.Club.StartsOn,
+			&i.Club.PaceDays,
+			&i.Club.Cap,
+			&i.Club.EndedAt,
+			&i.Club.CreatedAt,
+			&i.HostHandle,
+			&i.HostName,
+			&i.HostColor,
+			&i.HostAvatar,
+			&i.HostTrust,
+			&i.Chapters,
+			&i.Members,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const openingOn = `-- name: OpeningOn :many
+SELECT m.user_id, m.track_id, ch.position
+FROM clubs c
+JOIN club_chapters ch ON ch.club_id = c.id AND ch.position = ($1::date - c.starts_on) / c.pace_days + 1
+JOIN club_members m ON m.club_id = c.id
+WHERE c.ended_at IS NULL AND $1::date >= c.starts_on AND ($1::date - c.starts_on) % c.pace_days = 0
+`
+
+type OpeningOnRow struct {
+	UserID   string
+	TrackID  string
+	Position int32
+}
+
+// The members of each read with a chapter that opens on the day. An ended read has all its chapters open.
+func (q *Queries) OpeningOn(ctx context.Context, day time.Time) ([]OpeningOnRow, error) {
+	rows, err := q.db.Query(ctx, openingOn, day)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []OpeningOnRow
+	for rows.Next() {
+		var i OpeningOnRow
+		if err := rows.Scan(&i.UserID, &i.TrackID, &i.Position); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const pendingRequests = `-- name: PendingRequests :many
+SELECT r.user_id, r.answer, r.track_name, r.declines, r.updated_at,
+       u.handle, u.display_name, u.color, u.avatar_path
+FROM club_requests r JOIN users u ON u.id = r.user_id
+WHERE r.club_id = $1 AND r.status = 'pending' ORDER BY r.updated_at
+`
+
+type PendingRequestsRow struct {
+	UserID      string
+	Answer      *string
+	TrackName   string
+	Declines    int32
+	UpdatedAt   time.Time
+	Handle      string
+	DisplayName string
+	Color       string
+	AvatarPath  *string
+}
+
+func (q *Queries) PendingRequests(ctx context.Context, clubID string) ([]PendingRequestsRow, error) {
+	rows, err := q.db.Query(ctx, pendingRequests, clubID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PendingRequestsRow
+	for rows.Next() {
+		var i PendingRequestsRow
+		if err := rows.Scan(
+			&i.UserID,
+			&i.Answer,
+			&i.TrackName,
+			&i.Declines,
+			&i.UpdatedAt,
+			&i.Handle,
+			&i.DisplayName,
+			&i.Color,
+			&i.AvatarPath,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const stepChapter = `-- name: StepChapter :one
+SELECT COALESCE(ch.position, 0)::int FROM roadmap_steps s LEFT JOIN club_chapters ch ON ch.id = s.chapter_id WHERE s.id = $1
+`
+
+// The chapter position of a step; 0 when the step has no chapter.
+func (q *Queries) StepChapter(ctx context.Context, id string) (int32, error) {
+	row := q.db.QueryRow(ctx, stepChapter, id)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const syncSteps = `-- name: SyncSteps :exec
+UPDATE roadmap_steps s SET position = ch.position, title = ch.title
+FROM club_chapters ch WHERE s.chapter_id = ch.id AND ch.club_id = $1
+`
+
+// Copies the chapter titles and order to every member's steps.
+func (q *Queries) SyncSteps(ctx context.Context, clubID string) error {
+	_, err := q.db.Exec(ctx, syncSteps, clubID)
+	return err
+}
+
+const trackChapters = `-- name: TrackChapters :many
+SELECT s.id, ch.position FROM roadmap_steps s JOIN club_chapters ch ON ch.id = s.chapter_id
+WHERE s.track_id = $1 ORDER BY ch.position
+`
+
+type TrackChaptersRow struct {
+	ID       string
+	Position int32
+}
+
+// A member track's steps with their chapter numbers, for the composer.
+func (q *Queries) TrackChapters(ctx context.Context, trackID string) ([]TrackChaptersRow, error) {
+	rows, err := q.db.Query(ctx, trackChapters, trackID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []TrackChaptersRow
+	for rows.Next() {
+		var i TrackChaptersRow
+		if err := rows.Scan(&i.ID, &i.Position); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const trackTopicNames = `-- name: TrackTopicNames :many
+SELECT t.name FROM topics t JOIN track_topics tt ON tt.topic_id = t.id WHERE tt.track_id = $1 ORDER BY t.name
+`
+
+func (q *Queries) TrackTopicNames(ctx context.Context, trackID string) ([]string, error) {
+	rows, err := q.db.Query(ctx, trackTopicNames, trackID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		items = append(items, name)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const unlinkSteps = `-- name: UnlinkSteps :exec
+UPDATE roadmap_steps SET chapter_id = NULL WHERE track_id = $1
+`
+
+// The track becomes a normal track: its owner can edit the roadmap again.
+func (q *Queries) UnlinkSteps(ctx context.Context, trackID string) error {
+	_, err := q.db.Exec(ctx, unlinkSteps, trackID)
+	return err
+}
+
+const updateChapter = `-- name: UpdateChapter :exec
+UPDATE club_chapters SET position = $2, title = $3 WHERE id = $1
+`
+
+type UpdateChapterParams struct {
+	ID       string
+	Position int32
+	Title    string
+}
+
+func (q *Queries) UpdateChapter(ctx context.Context, arg UpdateChapterParams) error {
+	_, err := q.db.Exec(ctx, updateChapter, arg.ID, arg.Position, arg.Title)
+	return err
+}
+
+const upsertRequest = `-- name: UpsertRequest :exec
+INSERT INTO club_requests (club_id, user_id, answer, track_name, status) VALUES ($1, $2, $3, $4, 'pending')
+ON CONFLICT (club_id, user_id) DO UPDATE
+SET answer = excluded.answer, track_name = excluded.track_name, status = 'pending', updated_at = now()
+`
+
+type UpsertRequestParams struct {
+	ClubID    string
+	UserID    string
+	Answer    *string
+	TrackName string
+}
+
+// A declined request becomes pending again; declines stay.
+func (q *Queries) UpsertRequest(ctx context.Context, arg UpsertRequestParams) error {
+	_, err := q.db.Exec(ctx, upsertRequest,
+		arg.ClubID,
+		arg.UserID,
+		arg.Answer,
+		arg.TrackName,
+	)
+	return err
+}
+
+const userTrust = `-- name: UserTrust :one
+SELECT trust FROM users WHERE id = $1
+`
+
+func (q *Queries) UserTrust(ctx context.Context, id string) (float32, error) {
+	row := q.db.QueryRow(ctx, userTrust, id)
+	var trust float32
+	err := row.Scan(&trust)
+	return trust, err
+}
+
+const viewerClubs = `-- name: ViewerClubs :many
+SELECT m.club_id, 'member'::text AS state FROM club_members m WHERE m.user_id = $1
+UNION ALL
+SELECT r.club_id, r.status FROM club_requests r WHERE r.user_id = $1
+`
+
+type ViewerClubsRow struct {
+	ClubID string
+	State  string
+}
+
+// The reads the viewer is in or asked to join, for the Reads page buttons.
+func (q *Queries) ViewerClubs(ctx context.Context, userID string) ([]ViewerClubsRow, error) {
+	rows, err := q.db.Query(ctx, viewerClubs, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ViewerClubsRow
+	for rows.Next() {
+		var i ViewerClubsRow
+		if err := rows.Scan(&i.ClubID, &i.State); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const viewerTrack = `-- name: ViewerTrack :one
+SELECT t.id, t.slug, u.handle FROM club_members m JOIN tracks t ON t.id = m.track_id JOIN users u ON u.id = m.user_id
+WHERE m.club_id = $1 AND m.user_id = $2
+`
+
+type ViewerTrackParams struct {
+	ClubID string
+	UserID string
+}
+
+type ViewerTrackRow struct {
+	ID     string
+	Slug   string
+	Handle string
+}
+
+func (q *Queries) ViewerTrack(ctx context.Context, arg ViewerTrackParams) (ViewerTrackRow, error) {
+	row := q.db.QueryRow(ctx, viewerTrack, arg.ClubID, arg.UserID)
+	var i ViewerTrackRow
+	err := row.Scan(&i.ID, &i.Slug, &i.Handle)
+	return i, err
+}
