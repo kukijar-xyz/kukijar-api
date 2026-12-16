@@ -330,3 +330,52 @@ func (s *Server) askToJoin(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := s.Clubs.Request(r.Context(), actor(r), r.PathValue("slug"), in.Answer, in.TrackName); err != nil {
 		s.fail(w, r, err)
+		return
+	}
+	s.read(w, r)
+}
+
+// hostDo runs approve, decline or remove on the path's {user} and answers with the read as the viewer now sees it.
+func (s *Server) hostDo(do func(ctx context.Context, a *auth.Actor, slug, userID string) error) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if s.me(w, r) == nil {
+			return
+		}
+		if err := do(r.Context(), actor(r), r.PathValue("slug"), r.PathValue("user")); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		s.read(w, r)
+	}
+}
+
+// readDo runs leave or end on the read and answers with the read as the viewer now sees it.
+func (s *Server) readDo(do func(ctx context.Context, a *auth.Actor, slug string) error) http.HandlerFunc {
+	return s.hostDo(func(ctx context.Context, a *auth.Actor, slug, _ string) error { return do(ctx, a, slug) })
+}
+
+// editChapters renames, adds and removes chapters; every member's track follows.
+func (s *Server) editChapters(w http.ResponseWriter, r *http.Request) {
+	if s.me(w, r) == nil {
+		return
+	}
+	var in struct {
+		Chapters []struct {
+			ID    string `json:"id"`
+			Title string `json:"title"`
+		} `json:"chapters"`
+	}
+	if err := decode(w, r, &in); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	var edits []clubs.ChapterEdit
+	for _, c := range in.Chapters {
+		edits = append(edits, clubs.ChapterEdit{ID: c.ID, Title: c.Title})
+	}
+	if err := s.Clubs.EditChapters(r.Context(), actor(r), r.PathValue("slug"), edits); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.read(w, r)
+}
