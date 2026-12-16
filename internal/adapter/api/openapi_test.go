@@ -133,3 +133,35 @@ func TestOpenAPIResponseFields(t *testing.T) {
 		if typ.Kind() == reflect.Slice || typ.Kind() == reflect.Array {
 			if items, ok := schema["items"].(map[string]any); ok {
 				check(path+"[]", items, typ.Elem())
+			}
+			return
+		}
+		if typ.Kind() != reflect.Struct || typ.PkgPath() == "time" {
+			return
+		}
+		props, fs := properties(schema), fields(typ)
+		for name, ft := range fs {
+			prop, ok := props[name].(map[string]any)
+			if !ok {
+				t.Errorf("%s.%s is returned but undocumented", path, name)
+				continue
+			}
+			check(path+"."+name, prop, ft)
+		}
+		for name := range props {
+			if _, ok := fs[name]; !ok {
+				t.Errorf("%s.%s is documented but not returned", path, name)
+			}
+		}
+	}
+	for name, value := range map[string]any{
+		"Error": errBody{}, "Token": Token{}, "Person": Person{}, "Me": Me{}, "Standing": Standing{},
+		"NotificationSettings": Prefs{}, "TrackRef": TrackRef{}, "TrackDetail": TrackDetail{},
+		"FollowedTrack": FollowedTrack{}, "FollowState": FollowState{}, "Activity": Activity{},
+		"Profile": Profile{}, "Kind": Kind{}, "Reactions": Reactions{}, "Card": Card{},
+		"CardPage": Page[Card]{}, "Thread": Thread{}, "Draft": DraftView{}, "Roadmap": Roadmap{},
+		"Read": Read{}, "ReadItem": ReadItem{}, "Chapter": Chapter{}, "ReadPage": ReadPage{},
+	} {
+		check(name, doc.Components.Schemas[name], reflect.TypeOf(value))
+	}
+}
