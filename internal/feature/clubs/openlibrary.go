@@ -92,3 +92,56 @@ func (s *Service) Lookup(ctx context.Context, isbn string) (*Book, error) {
 	for _, c := range ed.TOC {
 		if t := strings.TrimSpace(c.Title); t != "" && c.Level == 0 {
 			b.Chapters = append(b.Chapters, t)
+		}
+	}
+	if res, err := l.get(ctx, l.coverURL(isbn, "M")); err == nil {
+		res.Body.Close()
+		b.CoverURL = l.coverURL(isbn, "M")
+	}
+	return b, nil
+}
+
+// cover downloads the large cover of isbn; the caller limits and checks the bytes.
+func (l library) cover(ctx context.Context, isbn string) (io.ReadCloser, error) {
+	res, err := l.get(ctx, l.coverURL(isbn, "L"))
+	if err != nil {
+		return nil, err
+	}
+	return res.Body, nil
+}
+
+// coverURL answers 404 when there is no cover, not a blank picture.
+func (l library) coverURL(isbn, size string) string {
+	return l.covers + "/b/isbn/" + isbn + "-" + size + ".jpg?default=false"
+}
+
+func (l library) get(ctx context.Context, url string) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return nil, err
+	}
+	res, err := l.c.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	if res.StatusCode != http.StatusOK {
+		res.Body.Close()
+		if res.StatusCode == http.StatusNotFound {
+			return nil, apperr.ErrNotFound
+		}
+		return nil, fmt.Errorf("open library: %s", res.Status)
+	}
+	return res, nil
+}
+
+func (l library) getJSON(ctx context.Context, path string, v any) error {
+	res, err := l.get(ctx, l.api+path)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	if err := json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(v); err != nil {
+		return fmt.Errorf("open library %s: %w", path, err)
+	}
+	return nil
+}
