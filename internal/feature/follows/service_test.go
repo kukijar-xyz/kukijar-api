@@ -80,3 +80,34 @@ func TestFollows(t *testing.T) {
 		t.Fatal(err)
 	}
 	if st, _ := s.Of(ctx, all, author.UserID); st.All || st.Follows(ddia.ID) || !st.Follows(inf.ID) || !st.Follows(cuda.ID) {
+		t.Fatalf("after unfollow: %+v", st)
+	}
+	if err := s.Toggle(ctx, all, "nope", true); !errors.Is(err, apperr.ErrNotFound) {
+		t.Fatalf("missing track: %v", err)
+	}
+	notices := func(who *auth.Actor) (n int) {
+		pool.QueryRow(ctx, `SELECT count(*) FROM notifications WHERE recipient_id = $1 AND kind = 'follow' AND $2::uuid = ANY(actor_ids)`,
+			author.UserID, who.UserID).Scan(&n)
+		return n
+	}
+	if n := notices(sel); n == 0 {
+		t.Fatal("follow didn't notify")
+	}
+	if n := notices(all); n != 1 {
+		t.Fatalf("narrowing an all-tracks follow dropped its notice: %d", n)
+	}
+	if err := s.Set(ctx, sel, author.UserID, State{}); err != nil {
+		t.Fatal(err)
+	}
+	if st, _ := s.Of(ctx, sel, author.UserID); st.Any() {
+		t.Fatalf("unfollow all: %+v", st)
+	}
+	if n := notices(sel); n != 0 {
+		t.Fatalf("unfollow left %d follow notices", n)
+	}
+	var empty int
+	pool.QueryRow(ctx, `SELECT count(*) FROM notifications WHERE kind = 'follow' AND actor_ids = '{}'`).Scan(&empty)
+	if empty != 0 {
+		t.Fatalf("%d empty follow notices left", empty)
+	}
+}
