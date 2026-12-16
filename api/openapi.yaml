@@ -1440,3 +1440,575 @@ paths:
   /api/v1/reads/{slug}/end:
     post:
       tags: [Reads]
+      summary: End a read now (host)
+      description: Opens every chapter and closes requests. The tracks and kukis stay.
+      parameters: [{ $ref: "#/components/parameters/readSlug" }]
+      responses:
+        "200": { $ref: "#/components/responses/ReadPage" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+
+components:
+  securitySchemes:
+    cron: { type: apiKey, in: header, name: X-Cron-Secret }
+    bearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    cursor: { name: cursor, in: query, schema: { type: string }, description: The previous page's next. }
+    postId: { name: id, in: path, required: true, schema: { type: string } }
+    draftId: { name: id, in: path, required: true, schema: { type: string, pattern: "^[0-9A-HJKMNP-TV-Z]{26}$" }, description: A ULID the app makes. }
+    trackId: { name: id, in: path, required: true, schema: { type: string } }
+    handle: { name: handle, in: path, required: true, schema: { type: string } }
+    readSlug: { name: slug, in: path, required: true, schema: { type: string } }
+    userId: { name: user, in: path, required: true, schema: { type: string }, description: The user_id from the read's requests or people. }
+
+  responses:
+    Error:
+      description: Error
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+    Token:
+      description: Signed in
+      content: { application/json: { schema: { $ref: "#/components/schemas/Token" } } }
+    Cards:
+      description: A page of kukis
+      content: { application/json: { schema: { $ref: "#/components/schemas/CardPage" } } }
+    Availability:
+      description: OK
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              available: { type: boolean }
+              message: { type: string, description: Why not, when not available. }
+    Saved:
+      description: OK
+      content: { application/json: { schema: { type: object, properties: { saved: { type: boolean } } } } }
+    ReadPage:
+      description: The read as the viewer now sees it
+      content: { application/json: { schema: { $ref: "#/components/schemas/ReadPage" } } }
+    Checked:
+      description: OK
+      content: { application/json: { schema: { type: object, properties: { checked: { type: boolean } } } } }
+    Following:
+      description: OK
+      content: { application/json: { schema: { type: object, properties: { following: { type: boolean } } } } }
+
+  schemas:
+    Content:
+      type: object
+      description: A kuki as the editor writes it. Empty chunks are dropped when posting.
+      required: [chunks]
+      properties:
+        v: { type: integer, enum: [1] }
+        title: { type: string, maxLength: 100, description: Optional, one line. }
+        step_id: { type: string, description: "A step of the track's roadmap (see GET /api/v1/tracks/{id}/steps), or empty for none. A kuki on a book club track needs an open chapter." }
+        chunks: { type: array, minItems: 1, maxItems: 10, items: { $ref: "#/components/schemas/ChunkContent" } }
+    ChunkContent:
+      type: object
+      description: >-
+        A chunk top to bottom: text, code, quotes, pictures, formulas and diagrams in the order they're written.
+        Up to 1,000 characters of visible text, code, quote, source and formula.
+      required: [id, blocks]
+      properties:
+        id: { type: string }
+        blocks:
+          type: array
+          items:
+            type: object
+            required: [type]
+            properties:
+              id: { type: string }
+              type: { type: string, enum: [text, code, quote, picture, formula, diagram] }
+              md: { type: string, description: "text: bold, italic, http(s) links, bulleted lists, inline code and inline formulas ($TeX$), written as Markdown." }
+              lang: { type: string, description: code }
+              lang_auto: { type: boolean, description: "code: the language was detected, not picked" }
+              text: { type: string, description: code, quote or diagram (Mermaid source) }
+              source: { type: string, description: quote }
+              image_id: { type: string, description: "picture: the id POST /api/v1/images returned. Up to 4 per kuki." }
+              alt: { type: string, maxLength: 300, description: picture }
+              tex: { type: string, description: formula (TeX) }
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              enum: [unauthorized, onboarding_required, forbidden, not_found, conflict, gone, invalid, rate_limited, too_large, server_error, unavailable, method_not_allowed, storage_error]
+            message: { type: string, description: "For forbidden, it says why when the server knows, e.g. \"This read is full.\"" }
+            field: { type: string }
+
+    Token:
+      type: object
+      properties:
+        token: { type: string }
+        expires_at: { type: string, format: date-time }
+        onboarded: { type: boolean, description: false until POST /api/v1/me creates the profile. }
+        provider: { type: string, enum: [github, google, apple] }
+        suggested_name: { type: string, description: From the provider, to prefill onboarding. }
+
+    Person:
+      type: object
+      properties:
+        handle: { type: string }
+        name: { type: string }
+        color: { type: string, description: Avatar color for initials when there's no photo. }
+        photo_url: { type: [string, "null"], format: uri }
+
+    Me:
+      allOf:
+        - { $ref: "#/components/schemas/Person" }
+        - type: object
+          properties:
+            id: { type: string, description: Never changes, unlike the handle. }
+            theme: { type: string, enum: [light, dark, system] }
+            bio: { type: string }
+            invited_by: { oneOf: [{ $ref: "#/components/schemas/Person" }, { type: "null" }] }
+            provider: { type: string }
+            unread: { type: boolean, description: The dot on the bell. Never a number. }
+            standing: { $ref: "#/components/schemas/Standing" }
+            notification_settings: { $ref: "#/components/schemas/NotificationSettings" }
+
+    Standing:
+      type: object
+      description: '"Your standing": only the person sees it.'
+      properties:
+        trust: { type: string, enum: [Rebuilding, Steady, Trusted] }
+        posts_left: { type: integer, description: "Posts left today: the day resets at midnight in the X-Timezone headers zone (IANA name, e.g. Europe/Berlin), UTC without it." }
+        posts_limit: { type: integer }
+        invites_left: { type: integer }
+        probation:
+          oneOf:
+            - type: "null"
+            - type: object
+              description: Leaves probation on all of people ≥ 3, posts ≥ 2, days_left ≤ 0 and nothing folded, or the slow route (5 kukis over 30 days, nothing folded).
+              properties:
+                people: { type: integer }
+                posts: { type: integer }
+                folded: { type: boolean }
+                days_left: { type: integer }
+                slow_posts: { type: integer }
+                slow_days_left: { type: integer }
+
+    NotificationSettings:
+      type: object
+      additionalProperties: false
+      properties:
+        reactions: { type: boolean }
+        follows: { type: boolean }
+        new_tracks: { type: boolean }
+
+    TrackRef:
+      type: object
+      properties:
+        id: { type: string, description: Absent on search kukis. }
+        slug: { type: string }
+        title: { type: string }
+
+    TrackInput:
+      type: object
+      required: [title]
+      additionalProperties: false
+      properties:
+        title: { type: string, maxLength: 80 }
+        slug: { type: string, description: "Create only; lowercase letters, numbers and single dashes. Empty makes one from the title." }
+        description: { type: string, maxLength: 200 }
+        topics: { type: array, maxItems: 3, items: { type: string } }
+
+    TrackDetail:
+      allOf:
+        - { $ref: "#/components/schemas/TrackRef" }
+        - type: object
+          properties:
+            description: { type: string }
+            status: { type: string, enum: [active, paused, completed] }
+            topics: { type: array, items: { type: string } }
+            created_at: { type: string, format: date-time }
+
+    FollowedTrack:
+      allOf:
+        - { $ref: "#/components/schemas/TrackRef" }
+        - type: object
+          properties:
+            status: { type: string }
+            owner: { $ref: "#/components/schemas/Person" }
+
+    FollowState:
+      type: object
+      additionalProperties: false
+      properties:
+        all: { type: boolean }
+        tracks: { type: array, items: { type: string }, description: Track ids, when not all. }
+
+    Activity:
+      type: object
+      description: The 12-week strip.
+      properties:
+        weeks: { type: array, minItems: 12, maxItems: 12, items: { type: boolean }, description: Oldest first. }
+        active: { type: integer, description: '"Posted in N of the last 12 weeks"' }
+
+    Profile:
+      allOf:
+        - { $ref: "#/components/schemas/Person" }
+        - type: object
+          properties:
+            bio: { type: string }
+            invited_by: { oneOf: [{ $ref: "#/components/schemas/Person" }, { type: "null" }] }
+            joined_at: { type: string, format: date-time }
+            first_post_at: { type: [string, "null"], format: date-time, description: Their oldest kuki; null before the first. }
+            is_me: { type: boolean }
+            follow: { $ref: "#/components/schemas/FollowState" }
+            tracks:
+              type: array
+              items:
+                allOf:
+                  - { $ref: "#/components/schemas/TrackDetail" }
+                  - type: object
+                    properties:
+                      latest_html: { type: string }
+                      recent_posts: { type: integer }
+                      activity: { $ref: "#/components/schemas/Activity" }
+                      club: { type: boolean, description: A book club track. }
+
+    Kind:
+      type: object
+      properties:
+        id: { type: string }
+        emoji: { type: string }
+        label: { type: string }
+
+    Reactions:
+      type: object
+      description: Never counts; the top kinds and a "Mostly …" line.
+      properties:
+        top: { type: array, maxItems: 3, items: { $ref: "#/components/schemas/Kind" } }
+        summary: { type: string, description: 'e.g. "Mostly sweet"; empty with no reactions.' }
+        mine: { type: [string, "null"], description: The viewer's reaction kind. }
+
+    Card:
+      type: object
+      description: A kuki in a list, first chunk only.
+      properties:
+        id: { type: string }
+        title: { type: string, description: Empty when untitled. }
+        author: { $ref: "#/components/schemas/Person" }
+        track: { $ref: "#/components/schemas/TrackRef" }
+        chapter:
+          type: object
+          description: On a book club track's page only, for kukis on a chapter.
+          properties: { n: { type: integer }, title: { type: string } }
+        created_at: { type: string, format: date-time }
+        html: { type: string }
+        folded: { type: boolean }
+        saved_at: { type: string, format: date-time, description: Saved list only. }
+        reactions: { $ref: "#/components/schemas/Reactions" }
+        saved: { type: boolean }
+        own: { type: boolean }
+        share_url: { type: string, format: uri }
+
+    CardPage:
+      type: object
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/Card" } }
+        next: { type: string }
+
+    Thread:
+      type: object
+      properties:
+        id: { type: string }
+        title: { type: string, description: Empty when untitled. }
+        author: { $ref: "#/components/schemas/Person" }
+        track:
+          allOf:
+            - { $ref: "#/components/schemas/TrackRef" }
+            - type: object
+              properties: { status: { type: string }, description: { type: string } }
+        step_id: { type: [string, "null"], description: The roadmap step the kuki is on. }
+        step_title: { type: string, description: Absent without a step. }
+        read_minutes: { type: integer, minimum: 1, description: At 200 words a minute. }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+        folded: { type: boolean }
+        number: { type: integer, description: '"cookie 12 on this track"' }
+        total: { type: integer }
+        topic:
+          oneOf:
+            - type: "null"
+            - type: object
+              properties:
+                slug: { type: string }
+                name: { type: string }
+                others: { type: integer, description: Other people learning it. }
+        chunks:
+          type: array
+          items:
+            type: object
+            properties:
+              position: { type: integer }
+              html: { type: string }
+              content: { $ref: "#/components/schemas/ChunkContent", description: The author's own kukis only, for editing. }
+        prev: { oneOf: [{ $ref: "#/components/schemas/PostLink" }, { type: "null" }] }
+        next: { oneOf: [{ $ref: "#/components/schemas/PostLink" }, { type: "null" }] }
+        following: { type: boolean }
+        reactions: { $ref: "#/components/schemas/Reactions" }
+        saved: { type: boolean }
+        own: { type: boolean }
+        share_url: { type: string, format: uri }
+        reactors:
+          type: object
+          description: The author only. Newest 500.
+          properties:
+            counts: { type: object, additionalProperties: { type: integer }, description: Per kind, slop included. }
+            total: { type: integer, description: Every positive reaction. }
+            people:
+              type: array
+              items:
+                allOf:
+                  - { $ref: "#/components/schemas/Person" }
+                  - type: object
+                    properties:
+                      kind: { type: string }
+                      at: { type: string, format: date-time }
+                      track_title: { type: string }
+        slop_reasons:
+          type: array
+          description: The author only, when folded.
+          items: { $ref: "#/components/schemas/SlopReason" }
+        image_urls:
+          type: object
+          additionalProperties: { type: string }
+          description: The author only. Each picture id in the content to its /media/ path, relative to the API host. Absent without pictures.
+
+    PostLink:
+      type: object
+      properties:
+        id: { type: string }
+        excerpt: { type: string }
+
+    SlopReason:
+      type: object
+      properties:
+        text: { type: string }
+        at: { type: string, format: date-time }
+
+    SlopGroup:
+      type: object
+      properties:
+        post_id: { type: string }
+        post_html: { type: string }
+        track_title: { type: string }
+        folded: { type: boolean }
+        posted_at: { type: string, format: date-time }
+        reasons: { type: array, items: { $ref: "#/components/schemas/SlopReason" } }
+
+    Notification:
+      type: object
+      description: Structured, never a sentence; the app words it from kind.
+      properties:
+        id: { type: string }
+        kind:
+          type: string
+          enum: [reaction, follow, new_track, invite_accepted, slop, folded, probation_ended, trust_level, posting_open, club_request, club_approved, club_removed, chapter_open]
+          description: "club_request goes to the host; club_approved, club_removed and chapter_open to a member. track is the recipient's club track."
+        actors:
+          type: array
+          maxItems: 2
+          items:
+            allOf:
+              - { $ref: "#/components/schemas/Person" }
+              - type: object
+                properties: { tracks: { type: array, items: { type: string }, description: Their first track titles, for follow notices. } }
+        has_more: { type: boolean, description: '"and others"' }
+        post_id: { type: string }
+        post_html: { type: string, description: First chunk, for the excerpt. }
+        post_title: { type: string, description: The kuki's title; absent when untitled. }
+        track:
+          allOf:
+            - { $ref: "#/components/schemas/TrackRef" }
+            - type: object
+              properties: { handle: { type: string } }
+        reason: { type: string, description: slop only. }
+        prompt: { type: string, enum: [open, added, dismissed], description: new_track only. }
+        reactions: { $ref: "#/components/schemas/Reactions" }
+        trust:
+          type: object
+          description: trust_level only. The member's new level.
+          properties:
+            level: { type: integer, minimum: 1, maximum: 3, description: 1 Rebuilding, 2 Steady, 3 Trusted. }
+            up: { type: boolean }
+            why:
+              type: string
+              enum: [fold, break, unfold, expired]
+              description: "What moved it. fold and unfold name the kuki in post_id. Absent when steady gains raised it."
+            until: { type: string, format: date-time, description: "fold only: when that fold's trust comes back at the latest." }
+        read:
+          type: object
+          description: Club notices only. The read, for GET /api/v1/reads/{slug}.
+          properties: { slug: { type: string }, title: { type: string } }
+        chapter: { type: integer, description: chapter_open only. The chapter that opened. }
+        new: { type: boolean, description: Since the last visit. }
+        at: { type: string, format: date-time }
+
+    InviteState:
+      type: string
+      enum: [valid, used, expired, cancelled]
+
+    Invite:
+      type: object
+      properties:
+        code: { type: string }
+        url: { type: string, format: uri }
+        for_name: { type: string }
+        note: { type: string }
+        state: { $ref: "#/components/schemas/InviteState" }
+        created_at: { type: string, format: date-time }
+        expires_at: { type: string, format: date-time }
+        used_at: { type: [string, "null"], format: date-time }
+        joined: { oneOf: [{ $ref: "#/components/schemas/Person" }, { type: "null" }] }
+
+    Topic:
+      type: object
+      properties:
+        slug: { type: string }
+        name: { type: string }
+        learners: { type: integer }
+
+    ExploreTrack:
+      allOf:
+        - { $ref: "#/components/schemas/TrackRef" }
+        - type: object
+          properties:
+            status: { type: string }
+            created_at: { type: string, format: date-time }
+            owner: { $ref: "#/components/schemas/Person" }
+            activity: { $ref: "#/components/schemas/Activity" }
+            posts: { type: integer }
+            saves_30d: { type: integer }
+            saves_total: { type: integer }
+            network: { type: integer, description: People the viewer follows who follow this track. }
+            network_name: { type: string, description: The name of the first of them; absent when network is 0. }
+            following: { type: boolean }
+            latest_html: { type: string }
+            topic:
+              oneOf:
+                - type: "null"
+                - type: object
+                  properties: { slug: { type: string }, name: { type: string }, others: { type: integer } }
+
+    DraftItem:
+      type: object
+      properties:
+        id: { type: string }
+        title: { type: string, description: The kuki title, else the first line of text, else the first attachment's kind. }
+        preview: { type: string, maxLength: 160, description: The text after the title as one plain line; absent when there is none. }
+        track: { type: string, description: The track's title; empty without a track. }
+        chunks: { type: integer, description: Chunks with something in them. }
+        updated_at: { type: string, format: date-time }
+
+    Draft:
+      type: object
+      properties:
+        id: { type: string }
+        track_id: { type: [string, "null"] }
+        content: { $ref: "#/components/schemas/Content" }
+        revision: { type: integer }
+        status: { type: string, enum: [editing, posted] }
+        post_id: { type: [string, "null"], description: The kuki, once posted. }
+        image_urls: { type: object, additionalProperties: { type: string }, description: Each picture id in content to its /media/ path, relative to the API host. }
+
+    Roadmap:
+      type: object
+      properties:
+        version: { type: integer, description: Send it back when saving. }
+        club: { type: boolean, description: A book club keeps these steps (its chapters); they can't be edited here. }
+        steps:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string }
+              position: { type: integer, description: 1-based. }
+              title: { type: string }
+              body_md: { type: string, description: The source, for editing. }
+              body_html: { type: string }
+              checked_at: { type: [string, "null"], format: date-time }
+              kukis: { type: array, items: { $ref: "#/components/schemas/Card" }, description: Oldest first. }
+
+    Read:
+      type: object
+      properties:
+        slug: { type: string }
+        title: { type: string, description: The book. }
+        authors: { type: string }
+        isbn: { type: [string, "null"] }
+        cover_url: { type: [string, "null"], format: uri, description: Null draws a cover from the title. }
+        starts_on: { type: string, format: date }
+        ends_on: { type: string, format: date }
+        pace_days: { type: integer, enum: [7, 14] }
+        cap: { type: integer, description: The most members. }
+        chapters: { type: integer }
+        current: { type: integer, description: The chapter of this pace; 0 before the start. }
+        members: { type: integer }
+        state: { type: string, enum: [host, member, pending, closed, full, none], description: "The viewer's place: none may ask to join." }
+        share_url: { type: string, format: uri }
+
+    ReadItem:
+      allOf:
+        - { $ref: "#/components/schemas/Read" }
+        - type: object
+          properties: { host: { $ref: "#/components/schemas/Person" } }
+
+    Chapter:
+      type: object
+      properties:
+        id: { type: string }
+        n: { type: integer, description: 1-based. }
+        title: { type: string }
+        opens_on: { type: string, format: date }
+        open: { type: boolean }
+        kukis: { type: integer }
+        readers: { type: integer }
+
+    ReadPage:
+      allOf:
+        - { $ref: "#/components/schemas/Read" }
+        - type: object
+          properties:
+            question: { type: string, description: Asked of everyone who wants to join. }
+            host: { oneOf: [{ $ref: "#/components/schemas/Person" }, { type: "null" }], description: Null when the host deleted their account. }
+            ended: { type: boolean }
+            track: { oneOf: [{ $ref: "#/components/schemas/TrackRef" }, { type: "null" }], description: "The viewer's club track (host and members); title is empty." }
+            chapter_list: { type: array, items: { $ref: "#/components/schemas/Chapter" } }
+            requests:
+              type: array
+              description: The host only. Pending requests.
+              items:
+                allOf:
+                  - { $ref: "#/components/schemas/Person" }
+                  - type: object
+                    properties:
+                      user_id: { type: string }
+                      answer: { type: string }
+                      track_name: { type: string }
+                      again: { type: boolean, description: Declined once before; a second no is final. }
+                      at: { type: string, format: date-time }
+            people:
+              type: array
+              description: The host only. Members, the host included.
+              items:
+                allOf:
+                  - { $ref: "#/components/schemas/Person" }
+                  - type: object
+                    properties:
+                      user_id: { type: string }
+                      track: { $ref: "#/components/schemas/TrackRef" }
+                      joined_at: { type: string, format: date-time }
+                      host: { type: boolean }
