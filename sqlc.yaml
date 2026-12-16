@@ -261,3 +261,179 @@ sql:
           - db_type: text
             nullable: true
             go_type: { type: string, pointer: true }
+  - engine: postgresql
+    schema: migrations
+    queries: internal/feature/discover/queries.sql
+    gen:
+      go:
+        package: discover
+        out: internal/feature/discover
+        output_db_file_name: store_db.go
+        output_models_file_name: store_models.go
+        output_querier_file_name: store_querier.go
+        sql_package: pgx/v5
+        omit_unused_structs: true
+        emit_methods_with_db_argument: false
+        overrides:
+          - db_type: citext
+            go_type: string
+          - db_type: uuid
+            go_type: string
+          - db_type: timestamptz
+            go_type: time.Time
+          - db_type: uuid
+            nullable: true
+            go_type: { type: string, pointer: true }
+          - db_type: timestamptz
+            nullable: true
+            go_type: { import: time, type: Time, pointer: true }
+          - db_type: text
+            nullable: true
+            go_type: { type: string, pointer: true }
+  - engine: postgresql
+    schema: migrations
+    queries: internal/feature/sharecard/queries.sql
+    gen:
+      go:
+        package: sharecard
+        out: internal/feature/sharecard
+        output_db_file_name: store_db.go
+        output_models_file_name: store_models.go
+        output_querier_file_name: store_querier.go
+        sql_package: pgx/v5
+        omit_unused_structs: true
+        emit_methods_with_db_argument: false
+        overrides:
+          - db_type: citext
+            go_type: string
+          - db_type: uuid
+            go_type: string
+          - db_type: timestamptz
+            go_type: time.Time
+          - db_type: uuid
+            nullable: true
+            go_type: { type: string, pointer: true }
+          - db_type: timestamptz
+            nullable: true
+            go_type: { import: time, type: Time, pointer: true }
+          - db_type: text
+            nullable: true
+            go_type: { type: string, pointer: true }
+  - engine: postgresql
+    schema: migrations
+    queries: internal/feature/notifications/queries.sql
+    gen:
+      go:
+        package: notifications
+        out: internal/feature/notifications
+        output_db_file_name: store_db.go
+        output_models_file_name: store_models.go
+        output_querier_file_name: store_querier.go
+        sql_package: pgx/v5
+        omit_unused_structs: true
+        emit_methods_with_db_argument: false
+        overrides:
+          - db_type: citext
+            go_type: string
+          - db_type: uuid
+            go_type: string
+          - db_type: timestamptz
+            go_type: time.Time
+          - db_type: uuid
+            nullable: true
+            go_type: { type: string, pointer: true }
+          - db_type: timestamptz
+            nullable: true
+            go_type: { import: time, type: Time, pointer: true }
+          - db_type: text
+            nullable: true
+            go_type: { type: string, pointer: true }
+  - engine: postgresql
+    schema: migrations
+    queries: internal/feature/roadmaps/queries.sql
+    gen:
+      go:
+        package: roadmaps
+        out: internal/feature/roadmaps
+        output_db_file_name: store_db.go
+        output_models_file_name: store_models.go
+        output_querier_file_name: store_querier.go
+        sql_package: pgx/v5
+        omit_unused_structs: true
+        emit_methods_with_db_argument: false
+        overrides:
+          - db_type: citext
+            go_type: string
+          - db_type: uuid
+            go_type: string
+          - db_type: timestamptz
+            go_type: time.Time
+          - db_type: uuid
+            nullable: true
+            go_type: { type: string, pointer: true }
+          - db_type: timestamptz
+            nullable: true
+            go_type: { import: time, type: Time, pointer: true }
+          - db_type: text
+            nullable: true
+            go_type: { type: string, pointer: true }
+  - engine: postgresql
+    schema: migrations
+    queries: internal/feature/trust/queries.sql
+    gen:
+      go:
+        package: trust
+        out: internal/feature/trust
+        output_db_file_name: store_db.go
+        output_models_file_name: store_models.go
+        output_querier_file_name: store_querier.go
+        sql_package: pgx/v5
+        omit_unused_structs: true
+        emit_methods_with_db_argument: false
+        overrides:
+          - db_type: citext
+            go_type: string
+          - db_type: uuid
+            go_type: string
+          - db_type: timestamptz
+            go_type: time.Time
+          - db_type: uuid
+            nullable: true
+            go_type: { type: string, pointer: true }
+          - db_type: timestamptz
+            nullable: true
+            go_type: { import: time, type: Time, pointer: true }
+          - db_type: text
+            nullable: true
+            go_type: { type: string, pointer: true }
+  - engine: postgresql
+    schema: migrations
+    queries: internal/feature/clubs/queries.sql
+    gen:
+      go:
+        package: clubs
+        out: internal/feature/clubs
+        output_db_file_name: store_db.go
+        output_models_file_name: store_models.go
+        output_querier_file_name: store_querier.go
+        sql_package: pgx/v5
+        omit_unused_structs: true
+        emit_methods_with_db_argument: false
+        overrides:
+          - db_type: citext
+            go_type: string
+          - db_type: uuid
+            go_type: string
+          - db_type: timestamptz
+            go_type: time.Time
+          - db_type: date
+            go_type: time.Time
+          - db_type: uuid
+            nullable: true
+            go_type: { type: string, pointer: true }
+          - db_type: timestamptz
+            nullable: true
+            go_type: { import: time, type: Time, pointer: true }
+          - db_type: text
+            nullable: true
+            go_type: { type: string, pointer: true }
