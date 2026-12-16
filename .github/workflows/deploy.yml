@@ -12,9 +12,11 @@ concurrency:
 
 jobs:
   test:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.actor == 'orkhan-huseyn' && github.triggering_actor == 'orkhan-huseyn'
     uses: ./.github/workflows/ci.yml
 
   deploy:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.actor == 'orkhan-huseyn' && github.triggering_actor == 'orkhan-huseyn'
     needs: test
     runs-on: ubuntu-latest
     container: ghcr.io/railwayapp/cli:latest
@@ -78,6 +80,7 @@ jobs:
         run: railway up --ci --service "$SERVICE"
 
   verify:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.actor == 'orkhan-huseyn' && github.triggering_actor == 'orkhan-huseyn'
     needs: deploy
     runs-on: ubuntu-latest
     env:
