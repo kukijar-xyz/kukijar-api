@@ -1,6 +1,5 @@
 /bin/
 /tmp/
-*_templ.go
 .env
 .claude/
 todo.md

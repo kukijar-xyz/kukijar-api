@@ -3,4 +3,3 @@
 bin
 tmp
 .claude
-*_templ.go
