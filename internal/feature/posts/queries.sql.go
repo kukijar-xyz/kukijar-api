@@ -461,3 +461,228 @@ type ListTrackPostsParams struct {
 	BeforeAt time.Time
 	BeforeID string
 	Lim      int32
+}
+
+type ListTrackPostsRow struct {
+	Post     Post
+	User     User
+	BodyHtml string
+}
+
+// Newest first, keyset on (created_at, id).
+func (q *Queries) ListTrackPosts(ctx context.Context, arg ListTrackPostsParams) ([]ListTrackPostsRow, error) {
+	rows, err := q.db.Query(ctx, listTrackPosts,
+		arg.TrackID,
+		arg.BeforeAt,
+		arg.BeforeID,
+		arg.Lim,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListTrackPostsRow
+	for rows.Next() {
+		var i ListTrackPostsRow
+		if err := rows.Scan(
+			&i.Post.ID,
+			&i.Post.AuthorID,
+			&i.Post.TrackID,
+			&i.Post.CreatedAt,
+			&i.Post.UpdatedAt,
+			&i.Post.Folded,
+			&i.Post.Slug,
+			&i.Post.Title,
+			&i.Post.StepID,
+			&i.Post.DeletedAt,
+			&i.User.ID,
+			&i.User.Handle,
+			&i.User.DisplayName,
+			&i.User.Bio,
+			&i.User.Color,
+			&i.User.InvitedBy,
+			&i.User.Trust,
+			&i.User.Probation,
+			&i.User.InvitesLeft,
+			&i.User.IsModerator,
+			&i.User.CreatedAt,
+			&i.User.AvatarPath,
+			&i.User.ProfileUpdatedAt,
+			&i.User.ProbationEndedAt,
+			&i.User.NotificationsSeenAt,
+			&i.User.NotifyReactions,
+			&i.User.NotifyFollows,
+			&i.User.NotifyNewTracks,
+			&i.User.Theme,
+			&i.User.TrustWeek,
+			&i.BodyHtml,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockUser = `-- name: LockUser :exec
+SELECT id FROM users WHERE id = $1 FOR UPDATE
+`
+
+// Serializes one person's posting so two tabs can't both take the last place.
+func (q *Queries) LockUser(ctx context.Context, id string) error {
+	_, err := q.db.Exec(ctx, lockUser, id)
+	return err
+}
+
+const neighbor = `-- name: Neighbor :one
+SELECT p.id, p.slug, p.title, c.body_html
+FROM posts p JOIN chunks c ON c.post_id = p.id AND c.position = 1
+WHERE p.track_id = $1 AND p.deleted_at IS NULL
+  AND CASE WHEN $2::int < 0 THEN (p.created_at, p.id) < ($3::timestamptz, $4::text)
+           ELSE (p.created_at, p.id) > ($3::timestamptz, $4::text) END
+ORDER BY CASE WHEN $2::int < 0 THEN p.created_at END DESC,
+         CASE WHEN $2::int >= 0 THEN p.created_at END ASC
+LIMIT 1
+`
+
+type NeighborParams struct {
+	TrackID   string
+	Dir       int32
+	CreatedAt time.Time
+	ID        string
+}
+
+type NeighborRow struct {
+	ID       string
+	Slug     string
+	Title    string
+	BodyHtml string
+}
+
+// The post right before (dir = -1) or after (dir = 1) this one in its track.
+func (q *Queries) Neighbor(ctx context.Context, arg NeighborParams) (NeighborRow, error) {
+	row := q.db.QueryRow(ctx, neighbor,
+		arg.TrackID,
+		arg.Dir,
+		arg.CreatedAt,
+		arg.ID,
+	)
+	var i NeighborRow
+	err := row.Scan(
+		&i.ID,
+		&i.Slug,
+		&i.Title,
+		&i.BodyHtml,
+	)
+	return i, err
+}
+
+const postIDsByTail = `-- name: PostIDsByTail :many
+SELECT id FROM posts WHERE lower(right(id, 6)) = right($1::text, 6) AND deleted_at IS NULL LIMIT 2
+`
+
+// Kukis whose ULID ends like this slug: an old slug of a renamed kuki. Two rows means the tail is ambiguous.
+func (q *Queries) PostIDsByTail(ctx context.Context, slug string) ([]string, error) {
+	rows, err := q.db.Query(ctx, postIDsByTail, slug)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const reopen = `-- name: Reopen :execrows
+UPDATE posts SET folded = false WHERE id = $1 AND folded
+`
+
+// An edit reopens a folded post; its Slop votes were about the old version, so new reactions decide.
+func (q *Queries) Reopen(ctx context.Context, id string) (int64, error) {
+	result, err := q.db.Exec(ctx, reopen, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const restorePost = `-- name: RestorePost :execrows
+UPDATE posts SET deleted_at = NULL WHERE id = $1 AND author_id = $2 AND deleted_at IS NOT NULL
+`
+
+type RestorePostParams struct {
+	ID       string
+	AuthorID string
+}
+
+func (q *Queries) RestorePost(ctx context.Context, arg RestorePostParams) (int64, error) {
+	result, err := q.db.Exec(ctx, restorePost, arg.ID, arg.AuthorID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const setStep = `-- name: SetStep :exec
+UPDATE posts SET step_id = $2 WHERE id = $1
+`
+
+type SetStepParams struct {
+	ID     string
+	StepID *string
+}
+
+func (q *Queries) SetStep(ctx context.Context, arg SetStepParams) error {
+	_, err := q.db.Exec(ctx, setStep, arg.ID, arg.StepID)
+	return err
+}
+
+const setTitle = `-- name: SetTitle :exec
+UPDATE posts SET title = $1,
+    slug = CASE WHEN title = $1 THEN slug ELSE post_slug(id, $2::text) END
+WHERE id = $3
+`
+
+type SetTitleParams struct {
+	Title    string
+	SlugFrom string
+	ID       string
+}
+
+// A new title makes a new slug; the same title keeps the old one, so editing the text never moves the URL.
+func (q *Queries) SetTitle(ctx context.Context, arg SetTitleParams) error {
+	_, err := q.db.Exec(ctx, setTitle, arg.Title, arg.SlugFrom, arg.ID)
+	return err
+}
+
+const stepTrack = `-- name: StepTrack :one
+SELECT track_id FROM roadmap_steps WHERE id = $1
+`
+
+func (q *Queries) StepTrack(ctx context.Context, id string) (string, error) {
+	row := q.db.QueryRow(ctx, stepTrack, id)
+	var track_id string
+	err := row.Scan(&track_id)
+	return track_id, err
+}
+
+const touchPost = `-- name: TouchPost :exec
+UPDATE posts SET updated_at = now() WHERE id = $1
+`
+
+func (q *Queries) TouchPost(ctx context.Context, id string) error {
+	_, err := q.db.Exec(ctx, touchPost, id)
+	return err
+}
