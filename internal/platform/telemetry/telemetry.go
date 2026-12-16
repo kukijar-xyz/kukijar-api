@@ -22,9 +22,9 @@ import (
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 )
 
-// RequestLogger exports only the fixed request summary when a dedicated logs URL is configured.
+// RequestLogger exports only the fixed request summary through the shared OTLP endpoint.
 func RequestLogger(ctx context.Context, version string) (*slog.Logger, func(context.Context) error, error) {
-	if os.Getenv("OTEL_EXPORTER_OTLP_LOGS_ENDPOINT") == "" {
+	if os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT") == "" {
 		return nil, nil, nil
 	}
 	res, err := serviceResource(ctx, version)

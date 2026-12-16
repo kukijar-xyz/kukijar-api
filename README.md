@@ -53,16 +53,16 @@ at `POST /api/v1/auth/token`. The callback is `{FRONTEND_URL}/auth/callback`. De
 ## Request logs and traces
 
 Context-aware JSON logs on stdout include `trace_id` and `span_id` when a span is active.
-Set `OTEL_EXPORTER_OTLP_ENDPOINT` for HTTP/database tracing and HTTP/runtime metrics.
-To opt into batched request log export, set `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` directly
-on the Railway service to a trusted full OTLP/HTTP URL including `/v1/logs`.
-Use `OTEL_EXPORTER_OTLP_LOGS_HEADERS` for collector authentication. Use the same trusted
-collector as traces when sharing `OTEL_EXPORTER_OTLP_HEADERS`.
+Set the GitHub Actions variable `OTEL_EXPORTER_OTLP_ENDPOINT` to a trusted OTLP/HTTP base URL
+and store `OTEL_EXPORTER_OTLP_HEADERS` as an Actions secret. The deploy workflow copies both
+to Railway along with `OTEL_SERVICE_NAME` and `OTEL_EXPORTER_OTLP_PROTOCOL` (HTTP/protobuf).
+The SDK appends `/v1/traces` for HTTP/database spans, `/v1/metrics` for HTTP/runtime metrics
+and `/v1/logs` for request summaries. An empty base URL disables all three exporters.
 
 Only request summaries go to the log collector. They carry native trace and span IDs,
 the generated request ID, HTTP method, status and duration in milliseconds. Paths,
-user IDs and free-form application messages are excluded. The general OTLP endpoint
-alone leaves log export off. The API sends telemetry to PostHog only through OTLP. The frontend owns all product events.
+user IDs and free-form application messages are excluded.
+The API sends telemetry to PostHog only through OTLP. The frontend owns all product events.
 
 ## Checks
 
