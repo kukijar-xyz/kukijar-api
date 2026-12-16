@@ -3,15 +3,15 @@ services:
   db:
     image: postgres:17-alpine
     environment:
-      POSTGRES_USER: kukilog
-      POSTGRES_PASSWORD: kukilog
-      POSTGRES_DB: kukilog
+      POSTGRES_USER: kukijar
+      POSTGRES_PASSWORD: kukijar
+      POSTGRES_DB: kukijar
     ports:
       - "5432:5432"
     volumes:
-      - pgdata:/var/lib/postgresql/data
+      - kukijar_pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U kukilog"]
+      test: ["CMD-SHELL", "pg_isready -U kukijar"]
       interval: 2s
       retries: 15
 
@@ -19,7 +19,7 @@ services:
     build: .
     env_file: .env
     environment:
-      DATABASE_URL: postgres://kukilog:kukilog@db:5432/kukilog?sslmode=disable
+      DATABASE_URL: postgres://kukijar:kukijar@db:5432/kukijar?sslmode=disable
       PORT: "8080"
     ports:
       - "8080:8080"
@@ -28,4 +28,4 @@ services:
         condition: service_healthy
 
 volumes:
-  pgdata:
+  kukijar_pgdata:

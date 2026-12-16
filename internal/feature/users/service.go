@@ -27,7 +27,7 @@ var Colors = []string{"violet", "teal", "orange", "blue", "pink", "green"}
 var handleRe = regexp.MustCompile(`^[a-zA-Z0-9_]{3,20}$`)
 
 // Handles that would read as the site speaking.
-var reserved = map[string]bool{"admin": true, "kukilog": true, "kukijar": true, "moderator": true, "support": true, "help": true, "media": true, "static": true} // media and static are app paths
+var reserved = map[string]bool{"admin": true, "kukijar": true, "moderator": true, "support": true, "help": true, "media": true, "static": true} // media and static are app paths
 
 type Service struct {
 	pool *pgxpool.Pool

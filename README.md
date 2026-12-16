@@ -25,6 +25,10 @@ The API listens on `http://localhost:8080`; the example frontend origin is `http
 local database only. Without bucket settings, image uploads are unavailable. `docker compose up
 --build` runs the API and PostgreSQL together.
 
+Compose uses the `kukijar` database and role on the `kukijar_pgdata` volume. If you used
+the earlier local setup, update your local database URL from `.env.example`. The previous
+`pgdata` volume stays intact and can be used to restore local data.
+
 ## Configuration and authentication
 
 - `APP_URL`: public API origin, such as `https://api.example.com`. OAuth provider callbacks and
