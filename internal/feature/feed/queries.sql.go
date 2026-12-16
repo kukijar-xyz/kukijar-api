@@ -244,3 +244,43 @@ func (q *Queries) Saved(ctx context.Context, arg SavedParams) ([]SavedRow, error
 			&i.Post.AuthorID,
 			&i.Post.TrackID,
 			&i.Post.CreatedAt,
+			&i.Post.UpdatedAt,
+			&i.Post.Folded,
+			&i.Post.Slug,
+			&i.Post.Title,
+			&i.Post.StepID,
+			&i.Post.DeletedAt,
+			&i.User.ID,
+			&i.User.Handle,
+			&i.User.DisplayName,
+			&i.User.Bio,
+			&i.User.Color,
+			&i.User.InvitedBy,
+			&i.User.Trust,
+			&i.User.Probation,
+			&i.User.InvitesLeft,
+			&i.User.IsModerator,
+			&i.User.CreatedAt,
+			&i.User.AvatarPath,
+			&i.User.ProfileUpdatedAt,
+			&i.User.ProbationEndedAt,
+			&i.User.NotificationsSeenAt,
+			&i.User.NotifyReactions,
+			&i.User.NotifyFollows,
+			&i.User.NotifyNewTracks,
+			&i.User.Theme,
+			&i.User.TrustWeek,
+			&i.TrackTitle,
+			&i.TrackSlug,
+			&i.BodyHtml,
+			&i.SavedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
