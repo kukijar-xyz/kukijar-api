@@ -90,7 +90,7 @@ func (w *statusWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
 // Requests gives each request an ID (also sent back as X-Request-ID), logs one line per request,
 // and turns panics into the given 500 handler.
-func Requests(next http.Handler, onPanic http.HandlerFunc) http.Handler {
+func Requests(next http.Handler, onPanic http.HandlerFunc, requestLog *slog.Logger) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
 		id := make([]byte, 8)
@@ -109,8 +109,19 @@ func Requests(next http.Handler, onPanic http.HandlerFunc) http.Handler {
 			if sw.status >= 500 {
 				level = slog.LevelWarn // warn, not error: the cause is logged as an error already
 			}
+			elapsed := time.Since(start).Milliseconds()
+			if requestLog != nil {
+				// Paths, user IDs, headers and free-form log messages stay out of the OTLP request summary.
+				method := r.Method
+				switch method {
+				case "GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS":
+				default:
+					method = "OTHER"
+				}
+				requestLog.Log(r.Context(), level, "request", "request_id", RequestID(r.Context()), "method", method, "status", sw.status, "duration_ms", elapsed)
+			}
 			slog.Log(r.Context(), level, "request", "method", r.Method, "path", r.URL.Path, "status", sw.status,
-				"duration_ms", time.Since(start).Milliseconds())
+				"duration_ms", elapsed)
 		}()
 		next.ServeHTTP(sw, r)
 	})

@@ -64,7 +64,7 @@ func TestRequestLinesCarryRequestAndUserID(t *testing.T) {
 	h := Requests(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		SetUser(r.Context(), "u1") // as auth middleware does, on a derived context
 		slog.ErrorContext(r.Context(), "boom")
-	}), nil)
+	}), nil, nil)
 	rec := httptest.NewRecorder()
 	sc := trace.NewSpanContext(trace.SpanContextConfig{TraceID: trace.TraceID{1}, SpanID: trace.SpanID{2}})
 	req := httptest.NewRequest("GET", "/x", nil)

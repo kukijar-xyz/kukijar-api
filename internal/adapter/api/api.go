@@ -37,6 +37,7 @@ import (
 
 // Deps are wired in main; services are absent only when no database is configured.
 type Deps struct {
+	RequestLog    *slog.Logger
 	Pool          *pgxpool.Pool
 	Auth          *auth.Client
 	Store         *storage.Client

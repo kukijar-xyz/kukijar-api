@@ -43,7 +43,7 @@ func NewRouter(d Deps) http.Handler {
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 404, "not_found", "No such endpoint.", "")
 	})
-	return s.cors(analytics.Visitors(applog.Requests(withZone(mux), Panic)))
+	return s.cors(analytics.Visitors(applog.Requests(withZone(mux), Panic, d.RequestLog)))
 }
 
 func withZone(next http.Handler) http.Handler {

@@ -46,6 +46,20 @@ For Next.js, generate a PKCE verifier/challenge, navigate to
 at `POST /api/v1/auth/token`. The callback is `{FRONTEND_URL}/auth/callback`. Details and examples:
 [frontend guide](docs/frontend.md). A new account must call `POST /api/v1/me` to complete onboarding.
 
+## Request logs and traces
+
+Context-aware JSON logs on stdout include `trace_id` and `span_id` when a span is active.
+Set `OTEL_EXPORTER_OTLP_ENDPOINT` for HTTP/database tracing and HTTP/runtime metrics.
+To opt into batched request log export, set `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` directly
+on the Railway service to a trusted full OTLP/HTTP URL including `/v1/logs`.
+Use `OTEL_EXPORTER_OTLP_LOGS_HEADERS` for collector authentication. Use the same trusted
+collector as traces when sharing `OTEL_EXPORTER_OTLP_HEADERS`.
+
+Only request summaries go to the log collector. They carry native trace and span IDs,
+the generated request ID, HTTP method, status and duration in milliseconds. Paths,
+user IDs and free-form application messages are excluded. The general OTLP endpoint
+alone leaves log export off. Existing PostHog exception reporting is separate.
+
 ## Checks
 
 ```sh

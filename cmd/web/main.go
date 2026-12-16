@@ -71,6 +71,19 @@ func run() error {
 		}
 	}()
 
+	requestLog, stopLogs, err := telemetry.RequestLogger(ctx, cfg.Version)
+	if err != nil {
+		return fmt.Errorf("request logging: %w", err)
+	}
+	if stopLogs != nil {
+		defer func() {
+			flush, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			if err := stopLogs(flush); err != nil {
+				slog.Warn("request log flush failed", "err", err)
+			}
+		}()
+	}
 	var pool *pgxpool.Pool
 	if cfg.DatabaseURL != "" {
 		if pool, err = db.Open(ctx, cfg.DatabaseURL); err != nil {
@@ -82,7 +95,7 @@ func run() error {
 		}
 	}
 
-	deps := api.Deps{Cfg: cfg, Pool: pool, Verifier: auth.NewVerifier(cfg.SessionSecret)}
+	deps := api.Deps{RequestLog: requestLog, Cfg: cfg, Pool: pool, Verifier: auth.NewVerifier(cfg.SessionSecret)}
 	if pool != nil {
 		deps.Users = users.NewService(pool)
 		deps.Tracks = tracks.NewService(pool, deps.Users)
