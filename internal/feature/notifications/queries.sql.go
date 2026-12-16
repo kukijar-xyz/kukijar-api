@@ -43,3 +43,362 @@ func (q *Queries) Actors(ctx context.Context, ids []string) ([]ActorsRow, error)
 		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const chapterSent = `-- name: ChapterSent :one
+SELECT EXISTS (SELECT 1 FROM notifications WHERE recipient_id = $1 AND kind = 'chapter_open' AND track_id = $2
+               AND (data->>'chapter')::int = $3::int)
+`
+
+type ChapterSentParams struct {
+	RecipientID string
+	TrackID     *string
+	Chapter     int32
+}
+
+func (q *Queries) ChapterSent(ctx context.Context, arg ChapterSentParams) (bool, error) {
+	row := q.db.QueryRow(ctx, chapterSent, arg.RecipientID, arg.TrackID, arg.Chapter)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const deleteEmpty = `-- name: DeleteEmpty :exec
+DELETE FROM notifications WHERE recipient_id = $1 AND kind = $2 AND actor_ids = '{}' AND NOT has_more
+`
+
+type DeleteEmptyParams struct {
+	RecipientID string
+	Kind        string
+}
+
+func (q *Queries) DeleteEmpty(ctx context.Context, arg DeleteEmptyParams) error {
+	_, err := q.db.Exec(ctx, deleteEmpty, arg.RecipientID, arg.Kind)
+	return err
+}
+
+const exists = `-- name: Exists :one
+SELECT EXISTS (SELECT 1 FROM notifications WHERE recipient_id = $1 AND kind = $2 AND post_id = $3)
+`
+
+type ExistsParams struct {
+	RecipientID string
+	Kind        string
+	PostID      *string
+}
+
+func (q *Queries) Exists(ctx context.Context, arg ExistsParams) (bool, error) {
+	row := q.db.QueryRow(ctx, exists, arg.RecipientID, arg.Kind, arg.PostID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const hasUnseen = `-- name: HasUnseen :one
+SELECT EXISTS (SELECT 1 FROM notifications n JOIN users u ON u.id = n.recipient_id
+               WHERE n.recipient_id = $1 AND n.updated_at > u.notifications_seen_at
+                 AND NOT EXISTS (SELECT 1 FROM posts p WHERE p.id = n.post_id AND p.deleted_at IS NOT NULL))
+`
+
+func (q *Queries) HasUnseen(ctx context.Context, recipientID string) (bool, error) {
+	row := q.db.QueryRow(ctx, hasUnseen, recipientID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const insert = `-- name: Insert :exec
+INSERT INTO notifications (id, recipient_id, kind, group_key, actor_ids, post_id, track_id, data)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+`
+
+type InsertParams struct {
+	ID          string
+	RecipientID string
+	Kind        string
+	GroupKey    *string
+	ActorIds    []string
+	PostID      *string
+	TrackID     *string
+	Data        []byte
+}
+
+func (q *Queries) Insert(ctx context.Context, arg InsertParams) error {
+	_, err := q.db.Exec(ctx, insert,
+		arg.ID,
+		arg.RecipientID,
+		arg.Kind,
+		arg.GroupKey,
+		arg.ActorIds,
+		arg.PostID,
+		arg.TrackID,
+		arg.Data,
+	)
+	return err
+}
+
+const list = `-- name: List :many
+SELECT n.id, n.kind, n.actor_ids, n.has_more, n.post_id, n.data, n.updated_at,
+       COALESCE(c.body_html, '')::text AS post_html, COALESCE(p.slug, '')::text AS post_slug, COALESCE(p.title, '')::text AS post_title,
+       COALESCE(t.id, '')::text AS track_id, COALESCE(t.title, '')::text AS track_title,
+       COALESCE(t.slug, '')::text AS track_slug, COALESCE(o.handle, '')::text AS track_handle,
+       fp.dismissed_at AS prompt_dismissed_at,
+       COALESCE(cl.slug, '')::text AS club_slug, COALESCE(cl.title, '')::text AS club_title,
+       EXISTS (SELECT 1 FROM follows f WHERE f.follower_id = n.recipient_id AND f.author_id = t.owner_id
+               AND (f.track_id IS NULL OR f.track_id = t.id)) AS track_followed
+FROM notifications n
+LEFT JOIN posts p ON p.id = n.post_id
+LEFT JOIN chunks c ON c.post_id = n.post_id AND c.position = 1
+LEFT JOIN tracks t ON t.id = n.track_id
+LEFT JOIN users o ON o.id = t.owner_id
+LEFT JOIN follow_prompts fp ON fp.follower_id = n.recipient_id AND fp.track_id = n.track_id
+LEFT JOIN club_members cm ON cm.track_id = n.track_id -- club notices carry the host's club track
+LEFT JOIN clubs cl ON cl.id = cm.club_id
+WHERE n.recipient_id = $1 AND p.deleted_at IS NULL AND (n.updated_at, n.id) < ($3::timestamptz, $4::text)
+ORDER BY n.updated_at DESC, n.id DESC
+LIMIT $2
+`
+
+type ListParams struct {
+	RecipientID string
+	Limit       int32
+	BeforeAt    time.Time
+	BeforeID    string
+}
+
+type ListRow struct {
+	ID                string
+	Kind              string
+	ActorIds          []string
+	HasMore           bool
+	PostID            *string
+	Data              []byte
+	UpdatedAt         time.Time
+	PostHtml          string
+	PostSlug          string
+	PostTitle         string
+	TrackID           string
+	TrackTitle        string
+	TrackSlug         string
+	TrackHandle       string
+	PromptDismissedAt *time.Time
+	ClubSlug          string
+	ClubTitle         string
+	TrackFollowed     bool
+}
+
+func (q *Queries) List(ctx context.Context, arg ListParams) ([]ListRow, error) {
+	rows, err := q.db.Query(ctx, list,
+		arg.RecipientID,
+		arg.Limit,
+		arg.BeforeAt,
+		arg.BeforeID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListRow
+	for rows.Next() {
+		var i ListRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Kind,
+			&i.ActorIds,
+			&i.HasMore,
+			&i.PostID,
+			&i.Data,
+			&i.UpdatedAt,
+			&i.PostHtml,
+			&i.PostSlug,
+			&i.PostTitle,
+			&i.TrackID,
+			&i.TrackTitle,
+			&i.TrackSlug,
+			&i.TrackHandle,
+			&i.PromptDismissedAt,
+			&i.ClubSlug,
+			&i.ClubTitle,
+			&i.TrackFollowed,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const markSeen = `-- name: MarkSeen :exec
+UPDATE users SET notifications_seen_at = $2 WHERE id = $1
+`
+
+type MarkSeenParams struct {
+	ID                  string
+	NotificationsSeenAt time.Time
+}
+
+func (q *Queries) MarkSeen(ctx context.Context, arg MarkSeenParams) error {
+	_, err := q.db.Exec(ctx, markSeen, arg.ID, arg.NotificationsSeenAt)
+	return err
+}
+
+const prefs = `-- name: Prefs :one
+SELECT notifications_seen_at, notify_reactions, notify_follows, notify_new_tracks FROM users WHERE id = $1
+`
+
+type PrefsRow struct {
+	NotificationsSeenAt time.Time
+	NotifyReactions     bool
+	NotifyFollows       bool
+	NotifyNewTracks     bool
+}
+
+func (q *Queries) Prefs(ctx context.Context, id string) (PrefsRow, error) {
+	row := q.db.QueryRow(ctx, prefs, id)
+	var i PrefsRow
+	err := row.Scan(
+		&i.NotificationsSeenAt,
+		&i.NotifyReactions,
+		&i.NotifyFollows,
+		&i.NotifyNewTracks,
+	)
+	return i, err
+}
+
+const prune = `-- name: Prune :execrows
+DELETE FROM notifications WHERE updated_at < $1
+`
+
+func (q *Queries) Prune(ctx context.Context, updatedAt time.Time) (int64, error) {
+	result, err := q.db.Exec(ctx, prune, updatedAt)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const regroup = `-- name: Regroup :exec
+UPDATE notifications SET actor_ids = $2, has_more = $3, updated_at = now() WHERE id = $1
+`
+
+type RegroupParams struct {
+	ID       string
+	ActorIds []string
+	HasMore  bool
+}
+
+func (q *Queries) Regroup(ctx context.Context, arg RegroupParams) error {
+	_, err := q.db.Exec(ctx, regroup, arg.ID, arg.ActorIds, arg.HasMore)
+	return err
+}
+
+const removeActor = `-- name: RemoveActor :exec
+UPDATE notifications SET actor_ids = array_remove(actor_ids, $3::uuid)
+WHERE recipient_id = $1 AND kind = $2 AND group_key = ANY($4::text[]) AND $3::uuid = ANY(actor_ids)
+`
+
+type RemoveActorParams struct {
+	RecipientID string
+	Kind        string
+	Actor       string
+	Groups      []string
+}
+
+// Takes a follower back out of the follow rows they're named in; updated_at stays, so nothing resurfaces.
+func (q *Queries) RemoveActor(ctx context.Context, arg RemoveActorParams) error {
+	_, err := q.db.Exec(ctx, removeActor,
+		arg.RecipientID,
+		arg.Kind,
+		arg.Actor,
+		arg.Groups,
+	)
+	return err
+}
+
+const setPrefs = `-- name: SetPrefs :exec
+UPDATE users SET notify_reactions = $2, notify_follows = $3, notify_new_tracks = $4 WHERE id = $1
+`
+
+type SetPrefsParams struct {
+	ID              string
+	NotifyReactions bool
+	NotifyFollows   bool
+	NotifyNewTracks bool
+}
+
+func (q *Queries) SetPrefs(ctx context.Context, arg SetPrefsParams) error {
+	_, err := q.db.Exec(ctx, setPrefs,
+		arg.ID,
+		arg.NotifyReactions,
+		arg.NotifyFollows,
+		arg.NotifyNewTracks,
+	)
+	return err
+}
+
+const tracksOf = `-- name: TracksOf :many
+SELECT owner_id, title FROM tracks WHERE owner_id = ANY($1::uuid[]) ORDER BY created_at
+`
+
+type TracksOfRow struct {
+	OwnerID string
+	Title   string
+}
+
+func (q *Queries) TracksOf(ctx context.Context, ids []string) ([]TracksOfRow, error) {
+	rows, err := q.db.Query(ctx, tracksOf, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []TracksOfRow
+	for rows.Next() {
+		var i TracksOfRow
+		if err := rows.Scan(&i.OwnerID, &i.Title); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const unseenGroup = `-- name: UnseenGroup :one
+SELECT id, actor_ids, has_more FROM notifications
+WHERE recipient_id = $1 AND kind = $2 AND group_key = $3 AND updated_at > $4
+ORDER BY updated_at DESC LIMIT 1 FOR UPDATE
+`
+
+type UnseenGroupParams struct {
+	RecipientID string
+	Kind        string
+	GroupKey    *string
+	SeenAt      time.Time
+}
+
+type UnseenGroupRow struct {
+	ID       string
+	ActorIds []string
+	HasMore  bool
+}
+
+// The recipient's still-unseen row this event joins, locked so concurrent events regroup one at a time.
+func (q *Queries) UnseenGroup(ctx context.Context, arg UnseenGroupParams) (UnseenGroupRow, error) {
+	row := q.db.QueryRow(ctx, unseenGroup,
+		arg.RecipientID,
+		arg.Kind,
+		arg.GroupKey,
+		arg.SeenAt,
+	)
+	var i UnseenGroupRow
+	err := row.Scan(&i.ID, &i.ActorIds, &i.HasMore)
+	return i, err
+}
