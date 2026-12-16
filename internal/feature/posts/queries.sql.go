@@ -285,17 +285,6 @@ func (q *Queries) InsertChunk(ctx context.Context, arg InsertChunkParams) error 
 	return err
 }
 
-const lastTrack = `-- name: LastTrack :one
-SELECT track_id FROM posts WHERE author_id = $1 ORDER BY created_at DESC LIMIT 1
-`
-
-func (q *Queries) LastTrack(ctx context.Context, authorID string) (string, error) {
-	row := q.db.QueryRow(ctx, lastTrack, authorID)
-	var track_id string
-	err := row.Scan(&track_id)
-	return track_id, err
-}
-
 const listChunks = `-- name: ListChunks :many
 
 SELECT post_id, position, body_md, body_html, content FROM chunks WHERE post_id = $1 ORDER BY position

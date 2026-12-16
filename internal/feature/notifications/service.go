@@ -29,7 +29,6 @@ const (
 	Folded         = "folded"
 	ProbationEnded = "probation_ended"
 	TrustLevel     = "trust_level"
-	PostingOpen    = "posting_open" // sent once, by the migration that opened posting to everyone
 	ClubRequest    = "club_request" // to the host; TrackID is the host's club track
 	ClubApproved   = "club_approved"
 	ClubRemoved    = "club_removed"

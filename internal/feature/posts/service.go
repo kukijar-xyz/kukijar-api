@@ -371,23 +371,6 @@ func ContentOf(chunks []Chunk) Content {
 	return c
 }
 
-// LastTrack is the track the user last posted to, or "".
-func (s *Service) LastTrack(ctx context.Context, userID string) string {
-	id, _ := s.q.LastTrack(ctx, userID)
-	return id
-}
-
-// ChunkHTML is a chunk rendered as readers will see it, pictures at the given URLs.
-func (s *Service) ChunkHTML(c ChunkContent, images map[string]string) string {
-	return s.TextHTML(toMarkdown(c, func(id string) string { return images[id] }))
-}
-
-// TextHTML is Markdown text rendered for the editor to start from; sanitized like any post.
-func (s *Service) TextHTML(md string) string {
-	h, _ := s.md.Render(md)
-	return h
-}
-
 // ImageURLs maps the owner's picture ids in c to where they're served, so the editor can show them.
 func (s *Service) ImageURLs(ctx context.Context, ownerID string, c Content) (map[string]string, error) {
 	var ids []string

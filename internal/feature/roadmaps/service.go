@@ -87,9 +87,6 @@ func DefaultStep(steps []Step, want *string) string {
 	return ""
 }
 
-// Faint says a step is checked but has no kuki, so it shows dim.
-func Faint(s Step) bool { return s.CheckedAt != nil && s.Kukis == 0 }
-
 // Get is a track's roadmap with rendered steps and their kuki counts, or apperr.ErrNotFound.
 func (s *Service) Get(ctx context.Context, trackID string) (*Roadmap, error) {
 	v, err := s.q.GetRoadmap(ctx, trackID)
@@ -109,15 +106,6 @@ func (s *Service) Get(ctx context.Context, trackID string) (*Roadmap, error) {
 		}
 	}
 	return &Roadmap{TrackID: trackID, Version: int(v), Steps: steps}, nil
-}
-
-// Exists says whether a track has a roadmap.
-func (s *Service) Exists(ctx context.Context, trackID string) (bool, error) {
-	_, err := s.q.GetRoadmap(ctx, trackID)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return false, nil
-	}
-	return err == nil, err
 }
 
 // Steps lists a track's steps in order, without rendering; empty when it has no roadmap.

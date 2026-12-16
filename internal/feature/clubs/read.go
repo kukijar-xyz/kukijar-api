@@ -68,9 +68,8 @@ type Page struct {
 	People   []Member
 }
 
-func (p *Page) Ended() bool       { return p.Club.Ended(len(p.Chapters), Today()) }
-func (p *Page) Full() bool        { return p.Members >= int(p.Club.Cap) }
-func (p *Page) EndsOn() time.Time { return p.Club.EndsOn(len(p.Chapters)) }
+func (p *Page) Ended() bool { return p.Club.Ended(len(p.Chapters), Today()) }
+func (p *Page) Full() bool  { return p.Members >= int(p.Club.Cap) }
 
 // Current is the chapter whose pace runs today: the last one open, 0 before the start.
 func (c Club) Current(chapters int, today time.Time) int {

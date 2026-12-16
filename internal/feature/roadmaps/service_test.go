@@ -43,9 +43,6 @@ func TestRoadmap(t *testing.T) {
 	if _, err := s.Get(ctx, "t1"); !errors.Is(err, apperr.ErrNotFound) {
 		t.Fatalf("no roadmap yet: %v", err)
 	}
-	if ok, err := s.Exists(ctx, "t1"); ok || err != nil {
-		t.Fatalf("exists before create: %v %v", ok, err)
-	}
 	if st, err := s.Steps(ctx, "t1"); err != nil || len(st) != 0 {
 		t.Fatalf("steps without roadmap: %v %v", st, err)
 	}
@@ -58,9 +55,6 @@ func TestRoadmap(t *testing.T) {
 	rm, err := s.Get(ctx, "t1")
 	if err != nil || len(rm.Steps) != 3 || rm.Steps[0].Title != "Read the paper" || rm.Steps[0].BodyHTML != "<p><strong>now</strong></p>\n" || rm.Version != v {
 		t.Fatalf("get: %+v %v", rm, err)
-	}
-	if ok, err := s.Exists(ctx, "t1"); !ok || err != nil {
-		t.Fatalf("exists after create: %v %v", ok, err)
 	}
 	a, b, c := rm.Steps[0], rm.Steps[1], rm.Steps[2]
 	if err := s.SetChecked(ctx, owner, "t1", b.ID, true); err != nil {
@@ -167,14 +161,11 @@ func TestRoadmap(t *testing.T) {
 	}
 }
 
-func TestCurrentAndFaint(t *testing.T) {
+func TestCurrent(t *testing.T) {
 	now := time.Now()
 	steps := []Step{{ID: "a", CheckedAt: &now, Kukis: 1}, {ID: "b", CheckedAt: &now}, {ID: "c"}, {ID: "d", CheckedAt: &now}}
 	if c := Current(steps); c == nil || c.ID != "c" {
 		t.Fatalf("current: %+v", c)
-	}
-	if Faint(steps[0]) || !Faint(steps[1]) || Faint(steps[2]) {
-		t.Fatal("faint")
 	}
 	if Current(steps[:2]) != nil || Current(nil) != nil {
 		t.Fatal("all checked has no current step")

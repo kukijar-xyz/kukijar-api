@@ -119,10 +119,6 @@ UPDATE posts SET folded = false WHERE id = $1 AND folded;
 -- name: DeleteSlop :exec
 DELETE FROM reactions WHERE post_id = $1 AND kind = 'slop';
 
-
--- name: LastTrack :one
-SELECT track_id FROM posts WHERE author_id = $1 ORDER BY created_at DESC LIMIT 1;
-
 -- name: DeletePost :execrows
 UPDATE posts SET deleted_at = now() WHERE id = $1 AND author_id = $2 AND deleted_at IS NULL;
 

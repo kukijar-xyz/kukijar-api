@@ -23,7 +23,6 @@ type Config struct {
 	GoogleSecret   string
 	SessionSecret  string
 	CronSecret     string
-	OriginSecret   string
 	Version        string // commit being served; the deploy workflow sets APP_VERSION
 }
 
@@ -44,7 +43,6 @@ func Load() (Config, error) {
 		GoogleClientID: os.Getenv("GOOGLE_CLIENT_ID"),
 		GoogleSecret:   os.Getenv("GOOGLE_CLIENT_SECRET"),
 		CronSecret:     os.Getenv("CRON_SECRET"),
-		OriginSecret:   os.Getenv("ORIGIN_SECRET"),
 		Version:        os.Getenv("APP_VERSION"),
 	}
 	if c.AppURL == "" {

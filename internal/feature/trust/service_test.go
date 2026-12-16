@@ -292,13 +292,11 @@ func TestCountingMembers(t *testing.T) {
 
 	// One member helps with at most 3 kukis of one author in 30 days.
 	busy := f.member(1.0)
-	var ks []string
 	for range 4 {
 		p := f.post(busy, w1.AddDate(0, 0, -3), false)
 		f.react(r1, p)
 		f.react(r2, p)
 		f.react(r3, p)
-		ks = append(ks, p)
 	}
 	f.run(w1)
 	f.run(weeks(1))

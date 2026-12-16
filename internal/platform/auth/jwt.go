@@ -32,8 +32,7 @@ func ActorFrom(ctx context.Context) *Actor {
 
 const (
 	issuer     = "kukijar"
-	SessionTTL = 30 * 24 * time.Hour // as with Supabase here: 30-day cookies, reset when the hourly token refreshes
-	RenewAfter = time.Hour           // Supabase's default access-token lifetime
+	SessionTTL = 30 * 24 * time.Hour
 )
 
 // Verifier issues and checks the app's own session tokens (HS256, keyed by SESSION_COOKIE_SECRET).
