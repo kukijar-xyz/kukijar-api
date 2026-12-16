@@ -4,7 +4,6 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
-	"strings"
 
 	"github.com/orkhan-huseyn/kukijar/internal/platform/storage"
 )
@@ -48,26 +47,4 @@ func (s *Server) mediaFile(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	http.ServeContent(w, r, "", f.Modified, f)
-}
-
-// shareCard serves /og/p/{id}.png. Post pages link it with ?v=, which changes whenever the card would,
-// so those URLs can be cached for good; the bare URL (Download share card) is cached briefly.
-func (s *Server) shareCard(w http.ResponseWriter, r *http.Request) {
-	id, ok := strings.CutSuffix(r.PathValue("file"), ".png")
-	if !ok || s.Sharecard == nil {
-		writeErr(w, 404, "not_found", "No such share card.", "")
-		return
-	}
-	png, err := s.Sharecard.PNG(r.Context(), id)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	w.Header().Set("Content-Type", "image/png")
-	if r.URL.Query().Get("v") != "" {
-		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
-	} else {
-		w.Header().Set("Cache-Control", "public, max-age=3600")
-	}
-	w.Write(png)
 }

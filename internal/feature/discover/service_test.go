@@ -3,7 +3,6 @@ package discover
 import (
 	"context"
 	"fmt"
-	"strings"
 	"testing"
 
 	"github.com/orkhan-huseyn/kukijar/internal/platform/auth"
@@ -125,21 +124,5 @@ func TestExploreAndSearch(t *testing.T) {
 	}
 	if _, err = s.Search(ctx, nil, "x", "posts"); err == nil {
 		t.Error("unknown kind should be not found")
-	}
-
-	sm, err := s.Sitemap(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	kinds := map[string]int{}
-	for _, r := range sm {
-		if strings.Contains(r.Path, "cyd") || r.Lastmod.IsZero() {
-			t.Errorf("sitemap row: %+v", r)
-		}
-		kinds[strings.SplitN(r.Path, "/", 3)[1]]++
-	}
-	// 6 kukis (not folded pf or probation pc); @ann: profile + ta, @boo: profile + tb, tb2 (readers have no track); 2 topics
-	if got := fmt.Sprint(kinds); got != "map[@ann:2 @boo:3 p:6 t:2]" {
-		t.Errorf("sitemap kinds = %s", got)
 	}
 }

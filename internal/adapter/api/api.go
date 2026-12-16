@@ -24,7 +24,6 @@ import (
 	"github.com/orkhan-huseyn/kukijar/internal/feature/reactions"
 	"github.com/orkhan-huseyn/kukijar/internal/feature/roadmaps"
 	"github.com/orkhan-huseyn/kukijar/internal/feature/saves"
-	"github.com/orkhan-huseyn/kukijar/internal/feature/sharecard"
 	"github.com/orkhan-huseyn/kukijar/internal/feature/tracks"
 	"github.com/orkhan-huseyn/kukijar/internal/feature/trust"
 	"github.com/orkhan-huseyn/kukijar/internal/feature/users"
@@ -41,7 +40,6 @@ type Deps struct {
 	Pool          *pgxpool.Pool
 	Auth          *auth.Client
 	Store         *storage.Client
-	Sharecard     *sharecard.Service
 	Trust         *trust.Service
 	Cfg           config.Config
 	Verifier      *auth.Verifier

@@ -114,24 +114,6 @@ paths:
         "416": { description: Unsatisfiable byte range }
         "502": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Error" }
-  /og/p/{file}:
-    get:
-      summary: Render a kuki share card
-      security: []
-      parameters:
-        - { name: file, in: path, required: true, schema: { type: string }, description: Post ID followed by .png }
-        - { name: v, in: query, schema: { type: string }, description: Versioned URL caches for one year; otherwise one hour }
-      responses:
-        "200": { description: Share card, content: { image/png: { schema: { type: string, format: binary } } } }
-        "404": { $ref: "#/components/responses/Error" }
-        "500": { $ref: "#/components/responses/Error" }
-  /sitemap.xml:
-    get:
-      summary: Public frontend URLs for search crawlers
-      security: []
-      responses:
-        "200": { description: Sitemap with FRONTEND_URL links, content: { application/xml: { schema: { type: string } } } }
-        "500": { $ref: "#/components/responses/Error" }
   /api/v1/users/{handle}/tracks/{slug}/rss.xml:
     get:
       summary: Track RSS with sanitized kuki content

@@ -48,11 +48,6 @@ func (s *Service) TopTopics(ctx context.Context, n int32) ([]TopTopicsRow, error
 	return s.q.TopTopics(ctx, n)
 }
 
-// Sitemap lists the public pages search engines should index, as paths with their last change.
-func (s *Service) Sitemap(ctx context.Context) ([]SitemapRow, error) {
-	return s.q.Sitemap(ctx)
-}
-
 func (s *Service) Topic(ctx context.Context, slug string) (*Topic, error) {
 	t, err := s.q.GetTopic(ctx, slug)
 	if errors.Is(err, pgx.ErrNoRows) {

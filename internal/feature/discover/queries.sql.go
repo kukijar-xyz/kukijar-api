@@ -417,59 +417,6 @@ func (q *Queries) SearchTracks(ctx context.Context, arg SearchTracksParams) ([]S
 	return items, nil
 }
 
-const sitemap = `-- name: Sitemap :many
-SELECT ('/p/' || p.slug)::text AS path, p.updated_at::timestamptz AS lastmod
-FROM posts p JOIN users u ON u.id = p.author_id
-WHERE NOT u.probation AND NOT p.folded AND p.deleted_at IS NULL
-UNION ALL
-SELECT ('/@' || u.handle::text || '/' || t.slug)::text, coalesce(max(p.updated_at), t.created_at)::timestamptz
-FROM tracks t JOIN users u ON u.id = t.owner_id
-LEFT JOIN posts p ON p.track_id = t.id AND NOT p.folded AND p.deleted_at IS NULL
-WHERE NOT u.probation
-GROUP BY t.id, u.handle
-UNION ALL
-SELECT ('/@' || u.handle::text)::text, u.profile_updated_at::timestamptz
-FROM users u
-WHERE NOT u.probation AND EXISTS (SELECT 1 FROM tracks t WHERE t.owner_id = u.id)
-UNION ALL
-SELECT ('/t/' || tp.slug)::text, max(t.created_at)::timestamptz
-FROM topics tp
-JOIN track_topics tt ON tt.topic_id = tp.id
-JOIN tracks t ON t.id = tt.track_id
-JOIN users u ON u.id = t.owner_id
-WHERE NOT u.probation
-GROUP BY tp.slug
-LIMIT 50000
-`
-
-type SitemapRow struct {
-	Path    string
-	Lastmod time.Time
-}
-
-// The pages search engines should index: kukis, tracks, profiles with a track, and topics. Like the public
-// feed, authors on probation and folded kukis stay off. lastmod is the newest change we know of.
-// shortcut: one sitemap holds 50,000 URLs; switch to a sitemap index before the site gets near that.
-func (q *Queries) Sitemap(ctx context.Context) ([]SitemapRow, error) {
-	rows, err := q.db.Query(ctx, sitemap)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []SitemapRow
-	for rows.Next() {
-		var i SitemapRow
-		if err := rows.Scan(&i.Path, &i.Lastmod); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const topTopics = `-- name: TopTopics :many
 SELECT tp.slug, tp.name, count(DISTINCT t.owner_id)::int AS learners
 FROM topics tp

@@ -105,12 +105,11 @@ value as their `id`.
 | Notifications and preferences | `/api/v1/notifications`, `/api/v1/notifications/settings` |
 | Invites and acceptance | `/api/v1/invites`, `/api/v1/invites/{code}`, `/accept` |
 | Track RSS | `/api/v1/users/{handle}/tracks/{slug}/rss.xml` |
-| Share-card image and sitemap data | `/og/p/{id}.png`, `/sitemap.xml` |
 
 Preserve frontend page paths `/@{handle}`, `/@{handle}/{slug}`, `/p/{slug}`, `/invite/{code}` and
 `/reads/{slug}` so shared links keep working. Proxy the old `/@{handle}/{slug}/rss.xml` frontend path
-to the documented API RSS route. Serve/proxy `/sitemap.xml` from the frontend; its entries already
-use `FRONTEND_URL`. Next.js owns robots.txt, verification files, Open Graph tags and legal pages.
+to the documented API RSS route. Next.js owns the sitemap, Open Graph images and tags,
+robots.txt, verification files and legal pages.
 The former production templates remain in the source repository for the frontend implementation.
 
 Existing owner-only reaction/follower details, draft ownership, invitation limits, probation,

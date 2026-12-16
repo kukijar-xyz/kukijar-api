@@ -27,7 +27,6 @@ import (
 	"github.com/orkhan-huseyn/kukijar/internal/feature/reactions"
 	"github.com/orkhan-huseyn/kukijar/internal/feature/roadmaps"
 	"github.com/orkhan-huseyn/kukijar/internal/feature/saves"
-	"github.com/orkhan-huseyn/kukijar/internal/feature/sharecard"
 	"github.com/orkhan-huseyn/kukijar/internal/feature/tracks"
 	"github.com/orkhan-huseyn/kukijar/internal/feature/trust"
 	"github.com/orkhan-huseyn/kukijar/internal/feature/users"
@@ -111,7 +110,6 @@ func run() error {
 		deps.Reactions = reactions.NewService(pool, deps.Users)
 		deps.Saves = saves.NewService(pool, deps.Users)
 		deps.Discover = discover.NewService(pool)
-		deps.Sharecard = sharecard.NewService(pool, store)
 		deps.Notifications = notifications.NewService(pool)
 		deps.Drafts = drafts.NewService(pool, deps.Users, deps.Posts)
 	}

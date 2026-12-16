@@ -95,7 +95,7 @@ successful deployments.
 
 ## Layout
 
-- `internal/adapter/api`: HTTP parsing, JSON responses, OAuth, CORS, RSS, media and sitemap.
+- `internal/adapter/api`: HTTP parsing, JSON responses, OAuth, CORS, RSS and media.
 - `internal/feature/*`: unchanged production rules, persistence and service tests.
 - `internal/adapter/cron`: scheduled jobs.
 - `internal/platform/*`: auth, config, PostgreSQL, markdown, storage, logging and telemetry.
