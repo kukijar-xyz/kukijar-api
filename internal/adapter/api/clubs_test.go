@@ -58,11 +58,20 @@ func TestReads(t *testing.T) {
 	}
 	slug := rd["slug"].(string)
 	base := "/api/v1/reads/" + slug
+	var readID, hostID string
+	if err := pool.QueryRow(t.Context(), "SELECT id, host_id FROM clubs WHERE slug = $1", slug).Scan(&readID, &hostID); err != nil {
+		t.Fatal(err)
+	}
+	if rd["id"] != readID || rd["host"].(map[string]any)["id"] != hostID {
+		t.Fatalf("created read IDs: %v", rd)
+	}
 	if l := c.want(200, "GET", "/api/v1/reads", "", nil); len(items(l, "underway")) != 1 {
 		t.Fatalf("reads: %v", l)
+	} else if item := items(l, "underway")[0].(map[string]any); item["id"] != readID || item["host"].(map[string]any)["id"] != hostID {
+		t.Fatalf("listed read IDs: %v", item)
 	}
 
-	if p := c.want(200, "GET", base, tomas, nil); p["state"] != "none" || p["requests"] != nil || p["question"] != "Why read it?" {
+	if p := c.want(200, "GET", base, tomas, nil); p["id"] != readID || p["state"] != "none" || p["requests"] != nil || p["question"] != "Why read it?" {
 		t.Fatalf("reader's page: %v", p)
 	}
 	join := map[string]string{"answer": "To learn.", "track_name": "My read"}
@@ -77,6 +86,9 @@ func TestReads(t *testing.T) {
 		t.Fatalf("requests: %v", reqs)
 	}
 	tomasID := reqs[0].(map[string]any)["user_id"].(string)
+	if reqs[0].(map[string]any)["id"] != tomasID {
+		t.Fatal("request person ID differs from user_id")
+	}
 	c.want(403, "POST", base+"/requests/"+tomasID+"/approve", tomas, nil)
 	if p := c.want(200, "POST", base+"/requests/"+tomasID+"/approve", amira, nil); len(items(p, "people")) != 2 {
 		t.Fatalf("approved: %v", p)

@@ -164,7 +164,7 @@ func (q *Queries) GetTopic(ctx context.Context, slug string) (Topic, error) {
 }
 
 const searchKukis = `-- name: SearchKukis :many
-SELECT p.id, p.slug, p.title, p.created_at, u.handle, u.display_name, u.color, u.avatar_path,
+SELECT p.id, p.slug, p.title, p.created_at, p.author_id, u.handle, u.display_name, u.color, u.avatar_path,
        t.title AS track_title, t.slug AS track_slug, c.position, c.body_html
 FROM posts p
 JOIN users u ON u.id = p.author_id
@@ -188,6 +188,7 @@ type SearchKukisRow struct {
 	Slug        string
 	Title       string
 	CreatedAt   time.Time
+	AuthorID    string
 	Handle      string
 	DisplayName string
 	Color       string
@@ -215,6 +216,7 @@ func (q *Queries) SearchKukis(ctx context.Context, arg SearchKukisParams) ([]Sea
 			&i.Slug,
 			&i.Title,
 			&i.CreatedAt,
+			&i.AuthorID,
 			&i.Handle,
 			&i.DisplayName,
 			&i.Color,
@@ -235,7 +237,7 @@ func (q *Queries) SearchKukis(ctx context.Context, arg SearchKukisParams) ([]Sea
 }
 
 const searchPeople = `-- name: SearchPeople :many
-SELECT u.handle, u.display_name, u.bio, u.color, u.avatar_path,
+SELECT u.id, u.handle, u.display_name, u.bio, u.color, u.avatar_path,
        (SELECT count(*) FROM tracks t WHERE t.owner_id = u.id)::int AS tracks
 FROM users u
 WHERE strpos(lower(u.display_name), lower($1::text)) > 0 OR strpos(lower(u.handle::text), lower($1::text)) > 0
@@ -251,6 +253,7 @@ type SearchPeopleParams struct {
 }
 
 type SearchPeopleRow struct {
+	ID          string
 	Handle      string
 	DisplayName string
 	Bio         string
@@ -271,6 +274,7 @@ func (q *Queries) SearchPeople(ctx context.Context, arg SearchPeopleParams) ([]S
 	for rows.Next() {
 		var i SearchPeopleRow
 		if err := rows.Scan(
+			&i.ID,
 			&i.Handle,
 			&i.DisplayName,
 			&i.Bio,
@@ -332,7 +336,7 @@ func (q *Queries) SearchTopics(ctx context.Context, arg SearchTopicsParams) ([]S
 }
 
 const searchTracks = `-- name: SearchTracks :many
-SELECT t.id, t.slug, t.title, t.status, u.handle, u.display_name, u.color, u.avatar_path,
+SELECT t.id, t.slug, t.title, t.status, t.owner_id, u.handle, u.display_name, u.color, u.avatar_path,
        coalesce((SELECT string_agg(tp.name, ', ' ORDER BY tp.name)
                  FROM track_topics tt JOIN topics tp ON tp.id = tt.topic_id
                  WHERE tt.track_id = t.id), '')::text AS topics,
@@ -365,6 +369,7 @@ type SearchTracksRow struct {
 	Slug        string
 	Title       string
 	Status      string
+	OwnerID     string
 	Handle      string
 	DisplayName string
 	Color       string
@@ -391,6 +396,7 @@ func (q *Queries) SearchTracks(ctx context.Context, arg SearchTracksParams) ([]S
 			&i.Slug,
 			&i.Title,
 			&i.Status,
+			&i.OwnerID,
 			&i.Handle,
 			&i.DisplayName,
 			&i.Color,

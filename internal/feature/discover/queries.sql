@@ -66,7 +66,7 @@ SELECT * FROM topics WHERE slug = $1;
 
 -- name: SearchTracks :many
 -- Tracks whose title or a topic contains q: title matches first, then by effort (weeks with a post), then newest.
-SELECT t.id, t.slug, t.title, t.status, u.handle, u.display_name, u.color, u.avatar_path,
+SELECT t.id, t.slug, t.title, t.status, t.owner_id, u.handle, u.display_name, u.color, u.avatar_path,
        coalesce((SELECT string_agg(tp.name, ', ' ORDER BY tp.name)
                  FROM track_topics tt JOIN topics tp ON tp.id = tt.topic_id
                  WHERE tt.track_id = t.id), '')::text AS topics,
@@ -101,7 +101,7 @@ LIMIT sqlc.arg(lim);
 -- name: SearchPeople :many
 -- People are findable by name, handle or bio even on probation; only their tracks stay off Explore.
 -- Name and handle matches come before bio-only ones.
-SELECT u.handle, u.display_name, u.bio, u.color, u.avatar_path,
+SELECT u.id, u.handle, u.display_name, u.bio, u.color, u.avatar_path,
        (SELECT count(*) FROM tracks t WHERE t.owner_id = u.id)::int AS tracks
 FROM users u
 WHERE strpos(lower(u.display_name), lower(sqlc.arg(q)::text)) > 0 OR strpos(lower(u.handle::text), lower(sqlc.arg(q)::text)) > 0
@@ -114,7 +114,7 @@ LIMIT sqlc.arg(lim);
 -- Kukis whose title or a chunk contains q, newest first; the row carries the first matching chunk
 -- (chunk 1 when the title matches). Like the public feed: authors on probation stay off, and so do folded kukis.
 -- shortcut: substring scan over every chunk, no index; move to full-text search (tsvector + GIN) when it gets slow.
-SELECT p.id, p.slug, p.title, p.created_at, u.handle, u.display_name, u.color, u.avatar_path,
+SELECT p.id, p.slug, p.title, p.created_at, p.author_id, u.handle, u.display_name, u.color, u.avatar_path,
        t.title AS track_title, t.slug AS track_slug, c.position, c.body_html
 FROM posts p
 JOIN users u ON u.id = p.author_id

@@ -106,7 +106,7 @@ func (s *Server) getPost(w http.ResponseWriter, r *http.Request) {
 	}
 	me := userFrom(ctx)
 	own := me != nil && me.ID == t.Post.AuthorID
-	out := Thread{ID: t.Post.ID, Title: t.Post.Title, Author: s.person(t.Author.Handle, t.Author.DisplayName, t.Author.Color, t.Author.AvatarPath),
+	out := Thread{ID: t.Post.ID, Title: t.Post.Title, Author: s.person(t.Author.ID, t.Author.Handle, t.Author.DisplayName, t.Author.Color, t.Author.AvatarPath),
 		Track:  TrackFull{TrackRef{t.Track.ID, t.Track.Slug, t.Track.Title}, t.Track.Status, t.Track.Description},
 		StepID: t.Post.StepID, StepTitle: t.Step.Title,
 		CreatedAt: t.Post.CreatedAt, UpdatedAt: t.Post.UpdatedAt, Folded: t.Post.Folded, Number: t.Number, Total: t.Total,
@@ -156,7 +156,7 @@ func (s *Server) getPost(w http.ResponseWriter, r *http.Request) {
 		}
 		out.Reactors = &Reactors{Counts: rx.Counts, Total: rx.Total, People: []Reactor{}}
 		for _, p := range rx.People {
-			out.Reactors.People = append(out.Reactors.People, Reactor{s.person(p.Handle, p.DisplayName, p.Color, p.AvatarPath), p.Kind, p.CreatedAt, p.Track})
+			out.Reactors.People = append(out.Reactors.People, Reactor{s.person(p.ID, p.Handle, p.DisplayName, p.Color, p.AvatarPath), p.Kind, p.CreatedAt, p.Track})
 		}
 		if t.Post.Folded {
 			reasons, err := s.Reactions.SlopReasons(ctx, a, t.Post.ID)

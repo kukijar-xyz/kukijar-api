@@ -179,6 +179,10 @@ func TestAPI(t *testing.T) {
 	if len(items(fd, "items")) != 1 || len(items(fd, "following")) != 1 || items(fd, "items")[0].(map[string]any)["title"] != "Kadı registers" {
 		t.Fatalf("feed: %v", fd)
 	}
+	if items(fd, "items")[0].(map[string]any)["author"].(map[string]any)["id"] != me["id"] ||
+		items(fd, "following")[0].(map[string]any)["owner"].(map[string]any)["id"] != me["id"] {
+		t.Fatal("feed author and followed track owner must match Amira's profile ID")
+	}
 	if rx := c.want(200, "PUT", "/api/v1/posts/"+postID+"/reaction", tomas, map[string]string{"kind": "sweet"}); rx["mine"] != "sweet" {
 		t.Fatalf("react: %v", rx)
 	}
@@ -225,7 +229,7 @@ func TestAPI(t *testing.T) {
 	if tp := c.want(200, "GET", "/api/v1/users/amira/tracks/reading-ottoman-court-records", tomas, nil); tp["followers"] != nil || tp["following"] != true {
 		t.Fatalf("reader track page: %v", tp)
 	}
-	if pr := c.want(200, "GET", "/api/v1/users/amira", tomas, nil); len(items(pr, "tracks")) != 1 || pr["is_me"] != false ||
+	if pr := c.want(200, "GET", "/api/v1/users/amira", tomas, nil); len(items(pr, "tracks")) != 1 || pr["id"] != me["id"] || pr["is_me"] != false ||
 		pr["first_post_at"] == nil || items(pr, "tracks")[0].(map[string]any)["club"] != false {
 		t.Fatalf("profile: %v", pr)
 	}

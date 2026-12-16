@@ -28,7 +28,6 @@ func (s *Server) meRoutes(mux *http.ServeMux) {
 
 // Me is the signed-in person with "Your standing": only they ever see these fields.
 type Me struct {
-	ID string `json:"id"` // never changes, unlike the handle
 	Person
 	Theme       string   `json:"theme"` // light, dark or system
 	Bio         string   `json:"bio"`
@@ -87,7 +86,7 @@ func (s *Server) getMe(w http.ResponseWriter, r *http.Request) {
 func (s *Server) writeMe(w http.ResponseWriter, r *http.Request, status int, u *users.User) {
 	ctx := r.Context()
 	_, trust := users.TrustLevel(u.Trust)
-	m := Me{ID: u.ID, Person: s.person(u.Handle, u.DisplayName, u.Color, u.AvatarPath), Theme: u.Theme, Bio: u.Bio, Provider: actor(r).Provider,
+	m := Me{Person: s.person(u.ID, u.Handle, u.DisplayName, u.Color, u.AvatarPath), Theme: u.Theme, Bio: u.Bio, Provider: actor(r).Provider,
 		Standing:    Standing{Trust: trust, InvitesLeft: int(u.InvitesLeft)},
 		NotifyPrefs: Prefs{u.NotifyReactions, u.NotifyFollows, u.NotifyNewTracks}}
 	var err error
@@ -97,7 +96,7 @@ func (s *Server) writeMe(w http.ResponseWriter, r *http.Request, status int, u *
 			s.fail(w, r, err)
 			return
 		}
-		p := s.person(inv.Handle, inv.DisplayName, inv.Color, inv.AvatarPath)
+		p := s.person(inv.ID, inv.Handle, inv.DisplayName, inv.Color, inv.AvatarPath)
 		m.InvitedBy = &p
 	}
 	if m.Standing.PostsLeft, m.Standing.PostsLimit, err = s.Posts.Allowance(ctx, actor(r)); err != nil {
@@ -271,7 +270,7 @@ func (s *Server) followed(r *http.Request) ([]FollowedTrack, error) {
 	rows, err := s.Follows.Followed(r.Context(), actor(r))
 	out := []FollowedTrack{}
 	for _, t := range rows {
-		out = append(out, FollowedTrack{TrackRef{t.ID, t.Slug, t.Title}, t.Status, s.person(t.Handle, t.DisplayName, t.Color, nil)})
+		out = append(out, FollowedTrack{TrackRef{t.ID, t.Slug, t.Title}, t.Status, s.person(t.OwnerID, t.Handle, t.DisplayName, t.Color, nil)})
 	}
 	return out, err
 }

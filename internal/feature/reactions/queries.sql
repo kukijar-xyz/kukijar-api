@@ -29,7 +29,7 @@ SELECT slop_reason, created_at FROM reactions WHERE post_id = $1 AND kind = 'slo
 
 -- name: Reactors :many
 -- Who reacted (never Slop), newest first, with the track they posted to last.
-SELECT u.handle, u.display_name, u.color, u.avatar_path, r.kind, r.created_at,
+SELECT u.id, u.handle, u.display_name, u.color, u.avatar_path, r.kind, r.created_at,
        coalesce((SELECT t.title FROM posts p JOIN tracks t ON t.id = p.track_id
                  WHERE p.author_id = u.id ORDER BY p.created_at DESC LIMIT 1), '')::text AS track
 FROM reactions r JOIN users u ON u.id = r.user_id

@@ -39,7 +39,7 @@ func (q *Queries) DismissPrompt(ctx context.Context, arg DismissPromptParams) er
 }
 
 const followedTracks = `-- name: FollowedTracks :many
-SELECT t.id, t.slug, t.title, t.status, u.handle, u.display_name, u.color
+SELECT t.id, t.slug, t.title, t.status, t.owner_id, u.handle, u.display_name, u.color
 FROM tracks t JOIN users u ON u.id = t.owner_id
 WHERE EXISTS (SELECT 1 FROM follows f WHERE f.follower_id = $1 AND f.author_id = t.owner_id
               AND (f.track_id IS NULL OR f.track_id = t.id))
@@ -51,6 +51,7 @@ type FollowedTracksRow struct {
 	Slug        string
 	Title       string
 	Status      string
+	OwnerID     string
 	Handle      string
 	DisplayName string
 	Color       string
@@ -71,6 +72,7 @@ func (q *Queries) FollowedTracks(ctx context.Context, followerID string) ([]Foll
 			&i.Slug,
 			&i.Title,
 			&i.Status,
+			&i.OwnerID,
 			&i.Handle,
 			&i.DisplayName,
 			&i.Color,
@@ -137,7 +139,7 @@ func (q *Queries) ListFollowsOfAuthor(ctx context.Context, arg ListFollowsOfAuth
 }
 
 const pendingPrompts = `-- name: PendingPrompts :many
-SELECT t.id, t.title, t.slug, u.handle, u.display_name
+SELECT t.id, t.title, t.slug, t.owner_id, u.handle, u.display_name
 FROM follow_prompts p JOIN tracks t ON t.id = p.track_id JOIN users u ON u.id = t.owner_id
 WHERE p.follower_id = $1 AND p.dismissed_at IS NULL
 ORDER BY p.created_at DESC
@@ -147,6 +149,7 @@ type PendingPromptsRow struct {
 	ID          string
 	Title       string
 	Slug        string
+	OwnerID     string
 	Handle      string
 	DisplayName string
 }
@@ -164,6 +167,7 @@ func (q *Queries) PendingPrompts(ctx context.Context, followerID string) ([]Pend
 			&i.ID,
 			&i.Title,
 			&i.Slug,
+			&i.OwnerID,
 			&i.Handle,
 			&i.DisplayName,
 		); err != nil {
@@ -201,7 +205,7 @@ func (q *Queries) TrackFollowerCounts(ctx context.Context, arg TrackFollowerCoun
 }
 
 const trackFollowers = `-- name: TrackFollowers :many
-SELECT u.handle, u.display_name, u.color, u.avatar_path, (f.track_id IS NULL)::bool AS all_tracks, f.created_at
+SELECT u.id, u.handle, u.display_name, u.color, u.avatar_path, (f.track_id IS NULL)::bool AS all_tracks, f.created_at
 FROM follows f JOIN users u ON u.id = f.follower_id
 WHERE f.author_id = $1 AND (f.track_id IS NULL OR f.track_id = $2)
 ORDER BY f.created_at DESC
@@ -215,6 +219,7 @@ type TrackFollowersParams struct {
 }
 
 type TrackFollowersRow struct {
+	ID          string
 	Handle      string
 	DisplayName string
 	Color       string
@@ -234,6 +239,7 @@ func (q *Queries) TrackFollowers(ctx context.Context, arg TrackFollowersParams) 
 	for rows.Next() {
 		var i TrackFollowersRow
 		if err := rows.Scan(
+			&i.ID,
 			&i.Handle,
 			&i.DisplayName,
 			&i.Color,

@@ -80,6 +80,10 @@ Render the server's sanitized HTML for kukis and roadmap steps. The frontend sup
 for code highlighting/copy buttons, math, Mermaid, image previews and embeds. Structured content
 (`Content` in OpenAPI) remains the editing format; do not send HTML as post content.
 
+Use `Person.id` (user UUID) and `Read.id` (book club ULID) as stable keys. Profile and read
+URLs still use handles and slugs. Club requests and members retain `user_id` with the same
+value as their `id`.
+
 ## Feature mapping
 
 | Existing experience | REST endpoints |

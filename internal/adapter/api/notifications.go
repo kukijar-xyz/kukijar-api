@@ -97,7 +97,7 @@ func (s *Server) notifications(w http.ResponseWriter, r *http.Request) {
 			if tr == nil {
 				tr = []string{}
 			}
-			n.Actors = append(n.Actors, Actor{s.person(a.Handle, a.Name, a.Color, a.Photo), tr})
+			n.Actors = append(n.Actors, Actor{s.person(a.ID, a.Handle, a.Name, a.Color, a.Photo), tr})
 		}
 		if it.Track != nil {
 			n.Track = &NoteTrack{TrackRef{it.Track.ID, it.Track.Slug, it.Track.Title}, it.Track.Handle}

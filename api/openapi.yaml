@@ -1557,7 +1557,9 @@ components:
 
     Person:
       type: object
+      required: [id]
       properties:
+        id: { type: string, format: uuid, description: Stable user ID across handle changes. }
         handle: { type: string }
         name: { type: string }
         color: { type: string, description: Avatar color for initials when there's no photo. }
@@ -1568,7 +1570,6 @@ components:
         - { $ref: "#/components/schemas/Person" }
         - type: object
           properties:
-            id: { type: string, description: Never changes, unlike the handle. }
             theme: { type: string, enum: [light, dark, system] }
             bio: { type: string }
             invited_by: { oneOf: [{ $ref: "#/components/schemas/Person" }, { type: "null" }] }
@@ -1944,7 +1945,9 @@ components:
 
     Read:
       type: object
+      required: [id]
       properties:
+        id: { type: string, description: Stable book club ULID. Use the slug in read URLs. }
         slug: { type: string }
         title: { type: string, description: The book. }
         authors: { type: string }

@@ -68,7 +68,7 @@ func (s *Server) explore(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, t := range rows {
 		e := ExploreTrack{TrackRef: TrackRef{t.ID, t.Slug, t.Title}, Status: t.Status, CreatedAt: t.CreatedAt,
-			Owner: s.person(t.Handle, t.DisplayName, t.Color, t.AvatarPath), Activity: activity(t.Weeks), Posts: int(t.Posts),
+			Owner: s.person(t.OwnerID, t.Handle, t.DisplayName, t.Color, t.AvatarPath), Activity: activity(t.Weeks), Posts: int(t.Posts),
 			Saves30d: int(t.Saves), SavesTotal: int(t.Saved), Network: int(t.Network), NetworkName: t.NetworkName, Following: t.Following, LatestHTML: t.LatestHtml}
 		if t.TopicSlug != "" {
 			e.Topic = &TopicRef{t.TopicSlug, t.TopicName, int(t.Others)}
@@ -126,14 +126,14 @@ func (s *Server) search(w http.ResponseWriter, r *http.Request) {
 	}
 	out := SearchResults{[]SearchTrack{}, topicList(res.Topics), []SearchPerson{}, []SearchKuki{}, topicList(res.Suggest)}
 	for _, t := range res.Tracks {
-		out.Tracks = append(out.Tracks, SearchTrack{TrackRef{t.ID, t.Slug, t.Title}, t.Status, s.person(t.Handle, t.DisplayName, t.Color, t.AvatarPath),
+		out.Tracks = append(out.Tracks, SearchTrack{TrackRef{t.ID, t.Slug, t.Title}, t.Status, s.person(t.OwnerID, t.Handle, t.DisplayName, t.Color, t.AvatarPath),
 			topics(t.Topics), activity(t.Weeks), int(t.Posts), t.Mine, t.Following})
 	}
 	for _, p := range res.People {
-		out.People = append(out.People, SearchPerson{s.person(p.Handle, p.DisplayName, p.Color, p.AvatarPath), p.Bio, int(p.Tracks)})
+		out.People = append(out.People, SearchPerson{s.person(p.ID, p.Handle, p.DisplayName, p.Color, p.AvatarPath), p.Bio, int(p.Tracks)})
 	}
 	for _, k := range res.Kukis {
-		out.Kukis = append(out.Kukis, SearchKuki{k.ID, k.Title, k.CreatedAt, s.person(k.Handle, k.DisplayName, k.Color, k.AvatarPath),
+		out.Kukis = append(out.Kukis, SearchKuki{k.ID, k.Title, k.CreatedAt, s.person(k.AuthorID, k.Handle, k.DisplayName, k.Color, k.AvatarPath),
 			TrackRef{Slug: k.TrackSlug, Title: k.TrackTitle}, int(k.Position), k.BodyHtml})
 	}
 	writeJSON(w, http.StatusOK, out)

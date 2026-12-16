@@ -14,14 +14,15 @@ import (
 // HTML in responses (kuki chunks, excerpts) is sanitized and links images as /media/…, relative to the API host.
 
 type Person struct {
+	ID     string  `json:"id"`
 	Handle string  `json:"handle"`
 	Name   string  `json:"name"`
 	Color  string  `json:"color"`
 	Photo  *string `json:"photo_url"`
 }
 
-func (s *Server) person(handle, name, color string, photo *string) Person {
-	return Person{Handle: handle, Name: name, Color: color, Photo: s.mediaURL(photo)}
+func (s *Server) person(id, handle, name, color string, photo *string) Person {
+	return Person{ID: id, Handle: handle, Name: name, Color: color, Photo: s.mediaURL(photo)}
 }
 
 // mediaURL makes a stored path (avatars) absolute, since the app has no page to resolve it against.
@@ -84,7 +85,7 @@ type Card struct {
 func (s *Server) feedCards(items []feed.Item) []Card {
 	cards := []Card{}
 	for _, it := range items {
-		c := Card{ID: it.Post.ID, Title: it.Post.Title, Author: s.person(it.Author.Handle, it.Author.DisplayName, it.Author.Color, it.Author.AvatarPath),
+		c := Card{ID: it.Post.ID, Title: it.Post.Title, Author: s.person(it.Author.ID, it.Author.Handle, it.Author.DisplayName, it.Author.Color, it.Author.AvatarPath),
 			Track: TrackRef{ID: it.Post.TrackID, Slug: it.TrackSlug, Title: it.TrackTitle}, CreatedAt: it.Post.CreatedAt,
 			HTML: it.FirstHTML, Folded: it.Post.Folded, ShareURL: s.Cfg.PublicURL() + "/p/" + it.Post.Slug}
 		if !it.SavedAt.IsZero() {

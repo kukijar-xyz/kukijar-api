@@ -35,6 +35,7 @@ func (s *Server) clubRoutes(mux *http.ServeMux) {
 const dateOnly = "2006-01-02"
 
 type Read struct {
+	ID       string  `json:"id"`
 	Slug     string  `json:"slug"`
 	Title    string  `json:"title"`
 	Authors  string  `json:"authors"`
@@ -52,13 +53,13 @@ type Read struct {
 }
 
 func (s *Server) readOf(c clubs.Club, chapters, current, members int, state string) Read {
-	return Read{Slug: c.Slug, Title: c.Title, Authors: c.Authors, ISBN: c.Isbn, CoverURL: s.mediaURL(c.CoverPath),
+	return Read{ID: c.ID, Slug: c.Slug, Title: c.Title, Authors: c.Authors, ISBN: c.Isbn, CoverURL: s.mediaURL(c.CoverPath),
 		StartsOn: c.StartsOn.Format(dateOnly), EndsOn: c.EndsOn(chapters).Format(dateOnly), PaceDays: int(c.PaceDays),
 		Cap: int(c.Cap), Chapters: chapters, Current: current, Members: members, State: state, ShareURL: s.Cfg.PublicURL() + "/reads/" + c.Slug}
 }
 
 func (s *Server) clubPerson(p clubs.Person) Person {
-	return s.person(p.Handle, p.Name, p.Color, p.Avatar)
+	return s.person(p.ID, p.Handle, p.Name, p.Color, p.Avatar)
 }
 
 type ReadItem struct {
@@ -204,7 +205,7 @@ func (s *Server) chapter(w http.ResponseWriter, r *http.Request) {
 		out.Next = &c
 	}
 	for _, k := range rows {
-		out.Items = append(out.Items, Card{ID: k.Post.ID, Title: k.Post.Title, Author: s.person(k.User.Handle, k.User.DisplayName, k.User.Color, k.User.AvatarPath),
+		out.Items = append(out.Items, Card{ID: k.Post.ID, Title: k.Post.Title, Author: s.person(k.User.ID, k.User.Handle, k.User.DisplayName, k.User.Color, k.User.AvatarPath),
 			Track: TrackRef{k.Post.TrackID, k.TrackSlug, k.TrackTitle}, CreatedAt: k.Post.CreatedAt, HTML: k.BodyHtml, Folded: k.Post.Folded,
 			ShareURL: s.Cfg.PublicURL() + "/p/" + k.Post.Slug})
 	}

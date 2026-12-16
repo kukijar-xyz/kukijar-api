@@ -62,7 +62,7 @@ func (s *Server) profile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	me := userFrom(ctx)
-	out := Profile{Person: s.person(u.Handle, u.DisplayName, u.Color, u.AvatarPath), Bio: u.Bio, JoinedAt: u.CreatedAt,
+	out := Profile{Person: s.person(u.ID, u.Handle, u.DisplayName, u.Color, u.AvatarPath), Bio: u.Bio, JoinedAt: u.CreatedAt,
 		IsMe: me != nil && me.ID == u.ID, Tracks: []TrackSummary{}}
 	if u.InvitedBy != nil {
 		inv, err := s.Users.Get(ctx, *u.InvitedBy)
@@ -70,7 +70,7 @@ func (s *Server) profile(w http.ResponseWriter, r *http.Request) {
 			s.fail(w, r, err)
 			return
 		}
-		p := s.person(inv.Handle, inv.DisplayName, inv.Color, inv.AvatarPath)
+		p := s.person(inv.ID, inv.Handle, inv.DisplayName, inv.Color, inv.AvatarPath)
 		out.InvitedBy = &p
 	}
 	rows, err := s.Tracks.ByOwner(ctx, u.ID)
@@ -172,7 +172,7 @@ func (s *Server) trackPage(w http.ResponseWriter, r *http.Request) {
 	}
 	me := userFrom(ctx)
 	out := TrackPage{Track: TrackDetail{TrackRef{t.ID, t.Slug, t.Title}, t.Description, t.Status, topics(t.Topics), t.CreatedAt},
-		Owner: s.person(owner.Handle, owner.DisplayName, owner.Color, owner.AvatarPath), IsOwner: me != nil && me.ID == owner.ID,
+		Owner: s.person(owner.ID, owner.Handle, owner.DisplayName, owner.Color, owner.AvatarPath), IsOwner: me != nil && me.ID == owner.ID,
 		Page: Page[Card]{Items: s.trackCards(cards, TrackRef{t.ID, t.Slug, t.Title}), Next: next}}
 	if out.IsOwner {
 		f, err := s.Follows.TrackFollowers(ctx, actor(r), owner.ID, t.ID, 0) // the count only
@@ -224,7 +224,7 @@ func (s *Server) clubTrack(r *http.Request, trackID string, out *TrackPage) erro
 func (s *Server) trackCards(cards []posts.Card, t TrackRef) []Card {
 	out := []Card{}
 	for _, c := range cards {
-		out = append(out, Card{ID: c.Post.ID, Title: c.Post.Title, Author: s.person(c.Author.Handle, c.Author.DisplayName, c.Author.Color, c.Author.AvatarPath),
+		out = append(out, Card{ID: c.Post.ID, Title: c.Post.Title, Author: s.person(c.Author.ID, c.Author.Handle, c.Author.DisplayName, c.Author.Color, c.Author.AvatarPath),
 			Track: t, CreatedAt: c.Post.CreatedAt, HTML: c.FirstHTML, Folded: c.Post.Folded, ShareURL: s.Cfg.PublicURL() + "/p/" + c.Post.Slug, stepID: c.Post.StepID})
 	}
 	return out
@@ -341,7 +341,7 @@ func (s *Server) followers(w http.ResponseWriter, r *http.Request) {
 	}
 	out := Followers{Total: f.Total, AllTracks: f.AllTracks, People: []Follower{}}
 	for _, p := range f.People {
-		out.People = append(out.People, Follower{s.person(p.Handle, p.DisplayName, p.Color, p.AvatarPath), p.AllTracks, p.CreatedAt})
+		out.People = append(out.People, Follower{s.person(p.ID, p.Handle, p.DisplayName, p.Color, p.AvatarPath), p.AllTracks, p.CreatedAt})
 	}
 	writeJSON(w, http.StatusOK, out)
 }

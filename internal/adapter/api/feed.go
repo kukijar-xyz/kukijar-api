@@ -47,7 +47,7 @@ func (s *Server) feed(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	for _, p := range prompts {
-		out.Prompts = append(out.Prompts, Prompt{TrackRef{p.ID, p.Slug, p.Title}, s.person(p.Handle, p.DisplayName, "", nil)})
+		out.Prompts = append(out.Prompts, Prompt{TrackRef{p.ID, p.Slug, p.Title}, s.person(p.OwnerID, p.Handle, p.DisplayName, "", nil)})
 	}
 	writeJSON(w, http.StatusOK, out)
 }

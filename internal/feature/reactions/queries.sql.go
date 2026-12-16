@@ -151,7 +151,7 @@ func (q *Queries) PostAuthor(ctx context.Context, id string) (string, error) {
 }
 
 const reactors = `-- name: Reactors :many
-SELECT u.handle, u.display_name, u.color, u.avatar_path, r.kind, r.created_at,
+SELECT u.id, u.handle, u.display_name, u.color, u.avatar_path, r.kind, r.created_at,
        coalesce((SELECT t.title FROM posts p JOIN tracks t ON t.id = p.track_id
                  WHERE p.author_id = u.id ORDER BY p.created_at DESC LIMIT 1), '')::text AS track
 FROM reactions r JOIN users u ON u.id = r.user_id
@@ -166,6 +166,7 @@ type ReactorsParams struct {
 }
 
 type ReactorsRow struct {
+	ID          string
 	Handle      string
 	DisplayName string
 	Color       string
@@ -186,6 +187,7 @@ func (q *Queries) Reactors(ctx context.Context, arg ReactorsParams) ([]ReactorsR
 	for rows.Next() {
 		var i ReactorsRow
 		if err := rows.Scan(
+			&i.ID,
 			&i.Handle,
 			&i.DisplayName,
 			&i.Color,

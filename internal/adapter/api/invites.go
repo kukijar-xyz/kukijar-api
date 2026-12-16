@@ -47,12 +47,12 @@ func (s *Server) myInvites(w http.ResponseWriter, r *http.Request) {
 	now := time.Now()
 	for _, row := range mine.Invites {
 		inv := s.inviteOf(row.Invite, now)
-		if row.UsedName != nil {
+		if row.UsedName != nil && row.Invite.UsedBy != nil {
 			color := ""
 			if row.UsedColor != nil {
 				color = *row.UsedColor
 			}
-			p := s.person(row.UsedHandle, *row.UsedName, color, row.UsedPhoto)
+			p := s.person(*row.Invite.UsedBy, row.UsedHandle, *row.UsedName, color, row.UsedPhoto)
 			inv.Joined = &p
 		}
 		out.Invites = append(out.Invites, inv)
@@ -114,7 +114,7 @@ func (s *Server) invite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, PublicInvite{Code: inv.Code, Note: inv.Note, State: string(inv.State), ExpiresAt: inv.ExpiresAt,
-		Inviter: s.person(inv.Inviter.Handle, inv.Inviter.DisplayName, inv.Inviter.Color, inv.Inviter.AvatarPath)})
+		Inviter: s.person(inv.Inviter.ID, inv.Inviter.Handle, inv.Inviter.DisplayName, inv.Inviter.Color, inv.Inviter.AvatarPath)})
 }
 
 // acceptInvite opens posting for the signed-in person.
