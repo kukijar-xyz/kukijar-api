@@ -161,3 +161,183 @@ func refold(ctx context.Context, tx pgx.Tx, q *Queries, postID, author string) e
 	var slopPeople int32
 	for _, r := range rows {
 		total += r.Weight
+		if r.Kind == "slop" {
+			slop, slopPeople = r.Weight, r.People
+		}
+	}
+	folded := total >= foldMinWeight && slop > foldShare*total && slopPeople >= foldMinSlopPeople
+	n, err := q.SetFolded(ctx, SetFoldedParams{ID: postID, Folded: folded})
+	if err != nil || n == 0 || !folded {
+		return err
+	}
+	return notifications.Notify(ctx, tx, notifications.Event{Kind: notifications.Folded, Recipient: author, PostID: postID})
+}
+
+// Reason is one reader's word on why a post is slop. Who sent it never leaves this package.
+type Reason struct {
+	Text string
+	At   time.Time
+}
+
+// SlopReasons are for the post's author only (moderators come later).
+func (s *Service) SlopReasons(ctx context.Context, actor *auth.Actor, postID string) ([]Reason, error) {
+	if actor == nil {
+		return nil, apperr.ErrForbidden
+	}
+	author, err := s.q.PostAuthor(ctx, postID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, apperr.ErrNotFound
+	} else if err != nil {
+		return nil, err
+	}
+	if author != actor.UserID {
+		return nil, apperr.ErrForbidden
+	}
+	rows, err := s.q.SlopReasons(ctx, postID)
+	out := make([]Reason, 0, len(rows))
+	for _, r := range rows {
+		if r.SlopReason != nil {
+			out = append(out, Reason{Text: *r.SlopReason, At: r.CreatedAt})
+		}
+	}
+	return out, err
+}
+
+// SlopGroup is one of the actor's kukis with every Slop reason on it.
+type SlopGroup struct {
+	PostID, PostSlug, PostHTML, Track string
+	Folded                            bool
+	PostedAt                          time.Time
+	Reasons                           []Reason
+}
+
+// MySlopReasons lists Slop reasons on all of the actor's kukis, newest kuki first.
+func (s *Service) MySlopReasons(ctx context.Context, actor *auth.Actor) ([]SlopGroup, error) {
+	if actor == nil {
+		return nil, apperr.ErrForbidden
+	}
+	rows, err := s.q.AuthorSlopReasons(ctx, actor.UserID)
+	if err != nil {
+		return nil, err
+	}
+	var out []SlopGroup
+	for _, r := range rows {
+		if r.SlopReason == nil {
+			continue
+		}
+		if len(out) == 0 || out[len(out)-1].PostID != r.PostID {
+			out = append(out, SlopGroup{PostID: r.PostID, PostSlug: r.PostSlug, PostHTML: r.PostHtml, Track: r.TrackTitle, Folded: r.Folded, PostedAt: r.PostedAt})
+		}
+		g := &out[len(out)-1]
+		g.Reasons = append(g.Reasons, Reason{Text: *r.SlopReason, At: r.CreatedAt})
+	}
+	return out, nil
+}
+
+// Summary is what readers see under a post. It has no numbers by design.
+type Summary struct {
+	Top  []Kind // up to 3, heaviest first, never Slop
+	Text string // "Mostly sweet"; empty when there are no reactions
+	Mine *Kind  // the viewer's own reaction
+}
+
+// Summaries returns a summary per post ID (missing posts get the zero Summary).
+func (s *Service) Summaries(ctx context.Context, actor *auth.Actor, postIDs []string) (map[string]Summary, error) {
+	out := make(map[string]Summary, len(postIDs))
+	if len(postIDs) == 0 {
+		return out, nil
+	}
+	rows, err := s.q.Weights(ctx, postIDs)
+	if err != nil {
+		return nil, err
+	}
+	weights := map[string]map[string]float32{}
+	for _, r := range rows {
+		if r.Kind == "slop" {
+			continue
+		}
+		if weights[r.PostID] == nil {
+			weights[r.PostID] = map[string]float32{}
+		}
+		weights[r.PostID][r.Kind] = r.Weight
+	}
+	for id, w := range weights {
+		out[id] = summarize(w)
+	}
+	if actor != nil {
+		mine, err := s.q.Mine(ctx, MineParams{UserID: actor.UserID, PostIds: postIDs})
+		if err != nil {
+			return nil, err
+		}
+		for _, m := range mine {
+			k, _ := KindByID(m.Kind)
+			sum := out[m.PostID]
+			sum.Mine = &k
+			out[m.PostID] = sum
+		}
+	}
+	return out, nil
+}
+
+func summarize(w map[string]float32) Summary {
+	var kinds []Kind
+	for _, k := range Kinds {
+		if w[k.ID] > 0 {
+			kinds = append(kinds, k)
+		}
+	}
+	slices.SortStableFunc(kinds, func(a, b Kind) int { // heaviest first; ties keep tray order
+		switch {
+		case w[a.ID] > w[b.ID]:
+			return -1
+		case w[a.ID] < w[b.ID]:
+			return 1
+		}
+		return 0
+	})
+	if len(kinds) > 3 {
+		kinds = kinds[:3]
+	}
+	var sum Summary
+	if len(kinds) > 0 {
+		sum.Top, sum.Text = kinds, "Mostly "+strings.ToLower(kinds[0].Label)
+	}
+	return sum
+}
+
+// Reactors is the author's private "who reacted" list. Counts are fine here: only the author sees them.
+type Reactors struct {
+	Counts map[string]int // per kind, Slop included
+	Total  int            // every positive reaction
+	People []ReactorsRow  // newest first, never Slop
+}
+
+// WhoReacted is for the post's author only.
+func (s *Service) WhoReacted(ctx context.Context, actor *auth.Actor, postID string, limit int) (Reactors, error) {
+	var out Reactors
+	if actor == nil {
+		return out, apperr.ErrForbidden
+	}
+	author, err := s.q.PostAuthor(ctx, postID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return out, apperr.ErrNotFound
+	} else if err != nil {
+		return out, err
+	}
+	if author != actor.UserID {
+		return out, apperr.ErrForbidden
+	}
+	counts, err := s.q.CountKinds(ctx, postID)
+	if err != nil {
+		return out, err
+	}
+	out.Counts = make(map[string]int, len(counts))
+	for _, c := range counts {
+		out.Counts[c.Kind] = int(c.N)
+		if c.Kind != "slop" {
+			out.Total += int(c.N)
+		}
+	}
+	out.People, err = s.q.Reactors(ctx, ReactorsParams{PostID: postID, Lim: int32(limit)})
+	return out, err
+}
