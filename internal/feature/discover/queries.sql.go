@@ -150,3 +150,355 @@ func (q *Queries) Explore(ctx context.Context, arg ExploreParams) ([]ExploreRow,
 		return nil, err
 	}
 	return items, nil
+}
+
+const getTopic = `-- name: GetTopic :one
+SELECT id, slug, name FROM topics WHERE slug = $1
+`
+
+func (q *Queries) GetTopic(ctx context.Context, slug string) (Topic, error) {
+	row := q.db.QueryRow(ctx, getTopic, slug)
+	var i Topic
+	err := row.Scan(&i.ID, &i.Slug, &i.Name)
+	return i, err
+}
+
+const searchKukis = `-- name: SearchKukis :many
+SELECT p.id, p.slug, p.title, p.created_at, u.handle, u.display_name, u.color, u.avatar_path,
+       t.title AS track_title, t.slug AS track_slug, c.position, c.body_html
+FROM posts p
+JOIN users u ON u.id = p.author_id
+JOIN tracks t ON t.id = p.track_id
+JOIN LATERAL (SELECT ch.position, ch.body_html FROM chunks ch
+              WHERE ch.post_id = p.id AND (strpos(lower(ch.body_md), lower($1::text)) > 0
+                    OR (ch.position = 1 AND strpos(lower(p.title), lower($1::text)) > 0))
+              ORDER BY ch.position LIMIT 1) c ON true
+WHERE NOT u.probation AND NOT p.folded AND p.deleted_at IS NULL
+ORDER BY p.created_at DESC, p.id DESC
+LIMIT $2
+`
+
+type SearchKukisParams struct {
+	Q   string
+	Lim int32
+}
+
+type SearchKukisRow struct {
+	ID          string
+	Slug        string
+	Title       string
+	CreatedAt   time.Time
+	Handle      string
+	DisplayName string
+	Color       string
+	AvatarPath  *string
+	TrackTitle  string
+	TrackSlug   string
+	Position    int32
+	BodyHtml    string
+}
+
+// Kukis whose title or a chunk contains q, newest first; the row carries the first matching chunk
+// (chunk 1 when the title matches). Like the public feed: authors on probation stay off, and so do folded kukis.
+// shortcut: substring scan over every chunk, no index; move to full-text search (tsvector + GIN) when it gets slow.
+func (q *Queries) SearchKukis(ctx context.Context, arg SearchKukisParams) ([]SearchKukisRow, error) {
+	rows, err := q.db.Query(ctx, searchKukis, arg.Q, arg.Lim)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SearchKukisRow
+	for rows.Next() {
+		var i SearchKukisRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Slug,
+			&i.Title,
+			&i.CreatedAt,
+			&i.Handle,
+			&i.DisplayName,
+			&i.Color,
+			&i.AvatarPath,
+			&i.TrackTitle,
+			&i.TrackSlug,
+			&i.Position,
+			&i.BodyHtml,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const searchPeople = `-- name: SearchPeople :many
+SELECT u.handle, u.display_name, u.bio, u.color, u.avatar_path,
+       (SELECT count(*) FROM tracks t WHERE t.owner_id = u.id)::int AS tracks
+FROM users u
+WHERE strpos(lower(u.display_name), lower($1::text)) > 0 OR strpos(lower(u.handle::text), lower($1::text)) > 0
+   OR strpos(lower(u.bio), lower($1::text)) > 0
+ORDER BY strpos(lower(u.display_name), lower($1::text)) = 0 AND strpos(lower(u.handle::text), lower($1::text)) = 0,
+         u.display_name
+LIMIT $2
+`
+
+type SearchPeopleParams struct {
+	Q   string
+	Lim int32
+}
+
+type SearchPeopleRow struct {
+	Handle      string
+	DisplayName string
+	Bio         string
+	Color       string
+	AvatarPath  *string
+	Tracks      int32
+}
+
+// People are findable by name, handle or bio even on probation; only their tracks stay off Explore.
+// Name and handle matches come before bio-only ones.
+func (q *Queries) SearchPeople(ctx context.Context, arg SearchPeopleParams) ([]SearchPeopleRow, error) {
+	rows, err := q.db.Query(ctx, searchPeople, arg.Q, arg.Lim)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SearchPeopleRow
+	for rows.Next() {
+		var i SearchPeopleRow
+		if err := rows.Scan(
+			&i.Handle,
+			&i.DisplayName,
+			&i.Bio,
+			&i.Color,
+			&i.AvatarPath,
+			&i.Tracks,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const searchTopics = `-- name: SearchTopics :many
+SELECT tp.slug, tp.name,
+       (SELECT count(DISTINCT t.owner_id) FROM track_topics tt
+        JOIN tracks t ON t.id = tt.track_id JOIN users u ON u.id = t.owner_id
+        WHERE tt.topic_id = tp.id AND NOT u.probation)::int AS learners
+FROM topics tp
+WHERE strpos(lower(tp.name), lower($1::text)) > 0
+ORDER BY strpos(lower(tp.name), lower($1::text)), tp.name
+LIMIT $2
+`
+
+type SearchTopicsParams struct {
+	Q   string
+	Lim int32
+}
+
+type SearchTopicsRow struct {
+	Slug     string
+	Name     string
+	Learners int32
+}
+
+// learners counts people off probation, as Explore does.
+func (q *Queries) SearchTopics(ctx context.Context, arg SearchTopicsParams) ([]SearchTopicsRow, error) {
+	rows, err := q.db.Query(ctx, searchTopics, arg.Q, arg.Lim)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SearchTopicsRow
+	for rows.Next() {
+		var i SearchTopicsRow
+		if err := rows.Scan(&i.Slug, &i.Name, &i.Learners); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const searchTracks = `-- name: SearchTracks :many
+SELECT t.id, t.slug, t.title, t.status, u.handle, u.display_name, u.color, u.avatar_path,
+       coalesce((SELECT string_agg(tp.name, ', ' ORDER BY tp.name)
+                 FROM track_topics tt JOIN topics tp ON tp.id = tt.topic_id
+                 WHERE tt.track_id = t.id), '')::text AS topics,
+       array(SELECT DISTINCT floor(extract(epoch FROM now() - p.created_at) / 604800)::int
+             FROM posts p WHERE p.track_id = t.id AND p.created_at > now() - interval '12 weeks' AND p.deleted_at IS NULL)::int[] AS weeks,
+       (SELECT count(*) FROM posts p WHERE p.track_id = t.id AND p.deleted_at IS NULL)::int AS posts,
+       t.owner_id = $1::uuid AS mine,
+       EXISTS (SELECT 1 FROM follows f WHERE f.follower_id = $1::uuid AND f.author_id = t.owner_id
+               AND (f.track_id IS NULL OR f.track_id = t.id)) AS following
+FROM tracks t JOIN users u ON u.id = t.owner_id
+WHERE NOT u.probation
+  AND (strpos(lower(t.title), lower($2::text)) > 0 OR EXISTS (
+      SELECT 1 FROM track_topics tt JOIN topics tp ON tp.id = tt.topic_id
+      WHERE tt.track_id = t.id AND strpos(lower(tp.name), lower($2::text)) > 0))
+ORDER BY strpos(lower(t.title), lower($2::text)) = 0,
+         (SELECT count(DISTINCT floor(extract(epoch FROM now() - p.created_at) / 604800)) FROM posts p
+          WHERE p.track_id = t.id AND p.created_at > now() - interval '12 weeks' AND p.deleted_at IS NULL) DESC,
+         t.created_at DESC
+LIMIT $3
+`
+
+type SearchTracksParams struct {
+	Viewer string
+	Q      string
+	Lim    int32
+}
+
+type SearchTracksRow struct {
+	ID          string
+	Slug        string
+	Title       string
+	Status      string
+	Handle      string
+	DisplayName string
+	Color       string
+	AvatarPath  *string
+	Topics      string
+	Weeks       []int32
+	Posts       int32
+	Mine        bool
+	Following   bool
+}
+
+// Tracks whose title or a topic contains q: title matches first, then by effort (weeks with a post), then newest.
+func (q *Queries) SearchTracks(ctx context.Context, arg SearchTracksParams) ([]SearchTracksRow, error) {
+	rows, err := q.db.Query(ctx, searchTracks, arg.Viewer, arg.Q, arg.Lim)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SearchTracksRow
+	for rows.Next() {
+		var i SearchTracksRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Slug,
+			&i.Title,
+			&i.Status,
+			&i.Handle,
+			&i.DisplayName,
+			&i.Color,
+			&i.AvatarPath,
+			&i.Topics,
+			&i.Weeks,
+			&i.Posts,
+			&i.Mine,
+			&i.Following,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const sitemap = `-- name: Sitemap :many
+SELECT ('/p/' || p.slug)::text AS path, p.updated_at::timestamptz AS lastmod
+FROM posts p JOIN users u ON u.id = p.author_id
+WHERE NOT u.probation AND NOT p.folded AND p.deleted_at IS NULL
+UNION ALL
+SELECT ('/@' || u.handle::text || '/' || t.slug)::text, coalesce(max(p.updated_at), t.created_at)::timestamptz
+FROM tracks t JOIN users u ON u.id = t.owner_id
+LEFT JOIN posts p ON p.track_id = t.id AND NOT p.folded AND p.deleted_at IS NULL
+WHERE NOT u.probation
+GROUP BY t.id, u.handle
+UNION ALL
+SELECT ('/@' || u.handle::text)::text, u.profile_updated_at::timestamptz
+FROM users u
+WHERE NOT u.probation AND EXISTS (SELECT 1 FROM tracks t WHERE t.owner_id = u.id)
+UNION ALL
+SELECT ('/t/' || tp.slug)::text, max(t.created_at)::timestamptz
+FROM topics tp
+JOIN track_topics tt ON tt.topic_id = tp.id
+JOIN tracks t ON t.id = tt.track_id
+JOIN users u ON u.id = t.owner_id
+WHERE NOT u.probation
+GROUP BY tp.slug
+LIMIT 50000
+`
+
+type SitemapRow struct {
+	Path    string
+	Lastmod time.Time
+}
+
+// The pages search engines should index: kukis, tracks, profiles with a track, and topics. Like the public
+// feed, authors on probation and folded kukis stay off. lastmod is the newest change we know of.
+// shortcut: one sitemap holds 50,000 URLs; switch to a sitemap index before the site gets near that.
+func (q *Queries) Sitemap(ctx context.Context) ([]SitemapRow, error) {
+	rows, err := q.db.Query(ctx, sitemap)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SitemapRow
+	for rows.Next() {
+		var i SitemapRow
+		if err := rows.Scan(&i.Path, &i.Lastmod); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const topTopics = `-- name: TopTopics :many
+SELECT tp.slug, tp.name, count(DISTINCT t.owner_id)::int AS learners
+FROM topics tp
+JOIN track_topics tt ON tt.topic_id = tp.id
+JOIN tracks t ON t.id = tt.track_id
+JOIN users u ON u.id = t.owner_id
+WHERE NOT u.probation
+GROUP BY tp.id
+ORDER BY learners DESC, tp.name
+LIMIT $1
+`
+
+type TopTopicsRow struct {
+	Slug     string
+	Name     string
+	Learners int32
+}
+
+// Topics with the most people learning them (people off probation, as Explore counts them).
+func (q *Queries) TopTopics(ctx context.Context, lim int32) ([]TopTopicsRow, error) {
+	rows, err := q.db.Query(ctx, topTopics, lim)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []TopTopicsRow
+	for rows.Next() {
+		var i TopTopicsRow
+		if err := rows.Scan(&i.Slug, &i.Name, &i.Learners); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
