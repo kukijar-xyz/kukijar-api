@@ -9,7 +9,6 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/orkhan-huseyn/kukijar/internal/feature/users"
-	"github.com/orkhan-huseyn/kukijar/internal/platform/analytics"
 	"github.com/orkhan-huseyn/kukijar/internal/platform/apperr"
 	"github.com/orkhan-huseyn/kukijar/internal/platform/auth"
 )
@@ -32,11 +31,9 @@ func (s *Service) Set(ctx context.Context, actor *auth.Actor, postID string, on 
 	if !on {
 		return s.q.Unsave(ctx, UnsaveParams{UserID: actor.UserID, PostID: postID})
 	}
-	var author string
-	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		q := s.q.WithTx(tx)
-		var err error
-		author, err = q.PostAuthor(ctx, postID)
+		author, err := q.PostAuthor(ctx, postID)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return apperr.ErrNotFound
 		} else if err != nil {
@@ -48,10 +45,6 @@ func (s *Service) Set(ctx context.Context, actor *auth.Actor, postID string, on 
 		_, err = s.users.MaybeEndProbation(ctx, tx, author) // a save counts like a good reaction
 		return err
 	})
-	if err == nil {
-		analytics.Capture(actor.UserID, "kuki_saved", analytics.Props{"kuki_id": postID, "author_id": author})
-	}
-	return err
 }
 
 // Among reports which of the posts the actor has saved.

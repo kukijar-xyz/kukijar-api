@@ -15,7 +15,6 @@ import (
 
 	"github.com/orkhan-huseyn/kukijar/internal/feature/notifications"
 	"github.com/orkhan-huseyn/kukijar/internal/feature/users"
-	"github.com/orkhan-huseyn/kukijar/internal/platform/analytics"
 	"github.com/orkhan-huseyn/kukijar/internal/platform/apperr"
 	"github.com/orkhan-huseyn/kukijar/internal/platform/auth"
 )
@@ -75,12 +74,9 @@ func (s *Service) React(ctx context.Context, actor *auth.Actor, postID, kind, re
 		}
 		slopReason = &reason
 	}
-	var author string
-	var trust float32
-	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		q := s.q.WithTx(tx)
-		var err error
-		author, err = q.PostAuthor(ctx, postID)
+		author, err := q.PostAuthor(ctx, postID)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return apperr.ErrNotFound
 		} else if err != nil {
@@ -89,7 +85,7 @@ func (s *Service) React(ctx context.Context, actor *auth.Actor, postID, kind, re
 		if author == actor.UserID {
 			return apperr.Invalid("kind", "You can’t react to your own kuki")
 		}
-		trust, err = q.Trust(ctx, actor.UserID)
+		trust, err := q.Trust(ctx, actor.UserID)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return apperr.ErrForbidden
 		} else if err != nil {
@@ -111,15 +107,6 @@ func (s *Service) React(ctx context.Context, actor *auth.Actor, postID, kind, re
 		_, err = s.users.MaybeEndProbation(ctx, tx, author)
 		return err
 	})
-	if err == nil {
-		_, level := users.TrustLevel(trust)
-		props := analytics.Props{"kuki_id": postID, "kind": kind, "author_id": author, "reactor_trust_bucket": level}
-		analytics.Capture(actor.UserID, "reaction_added", props)
-		if kind == "slop" {
-			analytics.Capture(actor.UserID, "slop_flagged", props)
-		}
-	}
-	return err
 }
 
 // Remove takes the actor's reaction back.
@@ -127,7 +114,7 @@ func (s *Service) Remove(ctx context.Context, actor *auth.Actor, postID string) 
 	if actor == nil {
 		return apperr.ErrForbidden
 	}
-	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		q := s.q.WithTx(tx)
 		if err := q.Delete(ctx, DeleteParams{UserID: actor.UserID, PostID: postID}); err != nil {
 			return err
@@ -145,10 +132,6 @@ func (s *Service) Remove(ctx context.Context, actor *auth.Actor, postID string) 
 		_, err = s.users.MaybeEndProbation(ctx, tx, author)
 		return err
 	})
-	if err == nil {
-		analytics.Capture(actor.UserID, "reaction_removed", analytics.Props{"kuki_id": postID})
-	}
-	return err
 }
 
 // refold folds or unfolds the post, and tells its author the first time it folds.

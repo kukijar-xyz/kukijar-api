@@ -11,7 +11,6 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/orkhan-huseyn/kukijar/internal/platform/analytics"
 	"github.com/orkhan-huseyn/kukijar/internal/platform/apperr"
 	"github.com/orkhan-huseyn/kukijar/internal/platform/auth"
 )
@@ -119,10 +118,6 @@ func (s *Service) Search(ctx context.Context, actor *auth.Actor, q, kind string)
 	}
 	if r.Empty() {
 		r.Suggest, err = s.q.TopTopics(ctx, 4)
-	}
-	if err == nil {
-		analytics.Capture(analytics.Viewer(ctx, actor), "search_performed", analytics.Props{"kind": kind,
-			"result_count": len(r.Tracks) + len(r.Topics) + len(r.People) + len(r.Kukis)})
 	}
 	return r, err
 }

@@ -1,18 +1,13 @@
 package log
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"encoding/json"
 	"log/slog"
 	"net/http"
 	"os"
-	"runtime"
 	"runtime/debug"
-	"slices"
-	"strings"
 	"time"
 
 	"go.opentelemetry.io/otel/trace"
@@ -37,7 +32,7 @@ func SetUser(ctx context.Context, userID string) {
 	}
 }
 
-// RequestID is the ID on this request's log lines and error events, or "" outside a request.
+// RequestID is the ID on this request's log lines, or "" outside a request.
 func RequestID(ctx context.Context) string {
 	if ri, ok := ctx.Value(requestKey{}).(*requestInfo); ok {
 		return ri.id
@@ -125,92 +120,4 @@ func Requests(next http.Handler, onPanic http.HandlerFunc, requestLog *slog.Logg
 		}()
 		next.ServeHTTP(sw, r)
 	})
-}
-
-// ReportErrors also sends every error-level log line to PostHog error tracking. An empty key does nothing.
-func ReportErrors(key, host, version string) {
-	if key == "" {
-		return
-	}
-	slog.SetDefault(slog.New(&posthogHandler{Handler: slog.Default().Handler(), key: key,
-		url: host + "/i/v0/e/", version: version, client: &http.Client{Timeout: 5 * time.Second}}))
-}
-
-type posthogHandler struct {
-	slog.Handler
-	key, url, version string
-	client            *http.Client
-	attrs             []slog.Attr
-}
-
-func (h *posthogHandler) WithAttrs(as []slog.Attr) slog.Handler {
-	c := *h
-	c.Handler = h.Handler.WithAttrs(as)
-	c.attrs = append(append([]slog.Attr{}, h.attrs...), as...)
-	return &c
-}
-
-// shortcut: groups are not flattened into the PostHog properties; nothing here uses slog groups yet.
-func (h *posthogHandler) WithGroup(name string) slog.Handler {
-	c := *h
-	c.Handler = h.Handler.WithGroup(name)
-	return &c
-}
-
-func (h *posthogHandler) Handle(ctx context.Context, r slog.Record) error {
-	if r.Level >= slog.LevelError {
-		props := map[string]any{"$process_person_profile": false, "release": h.version}
-		value := r.Message
-		add := func(a slog.Attr) bool {
-			switch a.Key {
-			case "user_id": // events stay anonymous
-			case "err":
-				value = a.Value.String()
-			default:
-				props[a.Key] = a.Value.String()
-			}
-			return true
-		}
-		for _, a := range append(requestAttrs(ctx), h.attrs...) {
-			add(a)
-		}
-		r.Attrs(add)
-		props["$exception_list"] = []map[string]any{{"type": r.Message, "value": value,
-			"mechanism":  map[string]any{"handled": r.Message != "panic", "synthetic": false},
-			"stacktrace": map[string]any{"type": "raw", "frames": stackFrames()}}}
-		body, _ := json.Marshal(map[string]any{"api_key": h.key, "event": "$exception",
-			"distinct_id": "kukijar-server", "timestamp": r.Time, "properties": props})
-		go h.send(body)
-	}
-	return h.Handler.Handle(ctx, r)
-}
-
-// stackFrames is the caller's stack in PostHog's raw format, oldest call first, without slog and this handler.
-func stackFrames() []map[string]any {
-	pcs := make([]uintptr, 64)
-	frames := runtime.CallersFrames(pcs[:runtime.Callers(1, pcs)])
-	var out []map[string]any
-	for {
-		f, more := frames.Next()
-		if !strings.HasPrefix(f.Function, "log/slog.") && !strings.HasPrefix(f.Function, "runtime.") &&
-			!strings.Contains(f.Function, "/platform/log.(*posthogHandler)") && !strings.HasSuffix(f.Function, "/platform/log.stackFrames") {
-			out = append(out, map[string]any{"platform": "custom", "lang": "go", "resolved": true,
-				"function": f.Function, "filename": f.File, "lineno": f.Line,
-				"in_app": strings.Contains(f.Function, "/kukijar/")})
-		}
-		if !more {
-			break
-		}
-	}
-	slices.Reverse(out) // PostHog lists frames oldest call first
-	return out
-}
-
-func (h *posthogHandler) send(body []byte) {
-	resp, err := h.client.Post(h.url, "application/json", bytes.NewReader(body))
-	if err != nil {
-		slog.Warn("posthog: send failed", "err", err) // warn, not error: an error would loop back here
-		return
-	}
-	resp.Body.Close()
 }

@@ -38,7 +38,7 @@ local database only. Without bucket settings, image uploads are unavailable. `do
   the providers. Accounts continue to use the existing identities and verified-email linking.
 - `MOBILE_REDIRECT_URL`: optional mobile app callback, such as `kukijar://auth`.
 - `APPLE_BUNDLE_ID`: optional Sign in with Apple audience for the iOS app.
-- `DATABASE_URL`, `BUCKET_*`, `CRON_SECRET`, PostHog and OpenTelemetry settings retain their
+- `DATABASE_URL`, `BUCKET_*`, `CRON_SECRET`, and OpenTelemetry settings retain their
   production meanings. See `.env.example`.
 
 For Next.js, generate a PKCE verifier/challenge, navigate to
@@ -58,7 +58,7 @@ collector as traces when sharing `OTEL_EXPORTER_OTLP_HEADERS`.
 Only request summaries go to the log collector. They carry native trace and span IDs,
 the generated request ID, HTTP method, status and duration in milliseconds. Paths,
 user IDs and free-form application messages are excluded. The general OTLP endpoint
-alone leaves log export off. Existing PostHog exception reporting is separate.
+alone leaves log export off. The API sends telemetry to PostHog only through OTLP. The frontend owns all product events.
 
 ## Checks
 

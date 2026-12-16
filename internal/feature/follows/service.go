@@ -12,7 +12,6 @@ import (
 	"github.com/oklog/ulid/v2"
 
 	"github.com/orkhan-huseyn/kukijar/internal/feature/notifications"
-	"github.com/orkhan-huseyn/kukijar/internal/platform/analytics"
 	"github.com/orkhan-huseyn/kukijar/internal/platform/apperr"
 	"github.com/orkhan-huseyn/kukijar/internal/platform/auth"
 )
@@ -57,8 +56,7 @@ func (s *Service) Set(ctx context.Context, actor *auth.Actor, authorID string, s
 	if actor.UserID == authorID {
 		return apperr.Invalid("author", "You can’t follow yourself")
 	}
-	var had bool
-	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		q := s.q.WithTx(tx)
 		owned, err := q.TrackIDsOfOwner(ctx, authorID)
 		if err != nil {
@@ -69,7 +67,6 @@ func (s *Service) Set(ctx context.Context, actor *auth.Actor, authorID string, s
 			return err
 		}
 		hadAll := slices.Contains(prev, nil)
-		had = len(prev) > 0
 		hadTrack := func(t string) bool {
 			return hadAll || slices.ContainsFunc(prev, func(p *string) bool { return p != nil && *p == t })
 		}
@@ -118,18 +115,6 @@ func (s *Service) Set(ctx context.Context, actor *auth.Actor, authorID string, s
 		}
 		return nil
 	})
-	if err == nil {
-		mode := map[bool]string{true: "all", false: "selected"}[st.All]
-		if !st.Any() {
-			mode = "none"
-		}
-		event := "follow_changed"
-		if !had && st.Any() {
-			event = "follow_created"
-		}
-		analytics.Capture(actor.UserID, event, analytics.Props{"author_id": authorID, "mode": mode, "track_count": len(st.Tracks)})
-	}
-	return err
 }
 
 // Toggle follows or unfollows one track. Unfollowing a track of an all-tracks follow keeps the others.

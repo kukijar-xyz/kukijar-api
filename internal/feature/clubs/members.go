@@ -12,7 +12,6 @@ import (
 
 	"github.com/orkhan-huseyn/kukijar/internal/feature/notifications"
 	"github.com/orkhan-huseyn/kukijar/internal/feature/users"
-	"github.com/orkhan-huseyn/kukijar/internal/platform/analytics"
 	"github.com/orkhan-huseyn/kukijar/internal/platform/apperr"
 	"github.com/orkhan-huseyn/kukijar/internal/platform/auth"
 )
@@ -51,8 +50,7 @@ func (s *Service) Request(ctx context.Context, actor *auth.Actor, slug, answer, 
 	if err := errors.Join(errs...); err != nil {
 		return err
 	}
-	var clubID string
-	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		q := s.q.WithTx(tx)
 		c, err := q.ClubBySlug(ctx, slug)
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -99,14 +97,9 @@ func (s *Service) Request(ctx context.Context, actor *auth.Actor, slug, answer, 
 		if err != nil {
 			return err
 		}
-		clubID = c.ID
 		return notifications.Notify(ctx, tx, notifications.Event{Kind: notifications.ClubRequest,
 			Recipient: *c.HostID, Actor: actor.UserID, TrackID: hostTrack})
 	})
-	if err == nil {
-		analytics.Capture(actor.UserID, "read_join_requested", analytics.Props{"club_id": clubID})
-	}
-	return err
 }
 
 // AskAgain is when a declined person may ask to join again; the zero time once the host declined them MaxDeclines times.
@@ -120,8 +113,7 @@ func (r ClubRequest) AskAgain() time.Time {
 // Approve lets userID into the read. Their track gets the host track's topics, so every club kuki shows
 // under the club's topics.
 func (s *Service) Approve(ctx context.Context, actor *auth.Actor, slug, userID string) error {
-	props := analytics.Props{}
-	err := s.asHost(ctx, actor, slug, func(q *Queries, tx pgx.Tx, c Club, hostTrack string) error {
+	return s.asHost(ctx, actor, slug, func(q *Queries, tx pgx.Tx, c Club, hostTrack string) error {
 		trackName, err := q.DeletePendingRequest(ctx, DeletePendingRequestParams{ClubID: c.ID, UserID: userID})
 		if errors.Is(err, pgx.ErrNoRows) {
 			return apperr.ErrNotFound
@@ -142,19 +134,9 @@ func (s *Service) Approve(ctx context.Context, actor *auth.Actor, slug, userID s
 		if err := addMember(ctx, tx, c, userID, trackName, topics); err != nil {
 			return err
 		}
-		// The main measure: do members on probation at join leave it before the read ends?
-		u, err := q.LockHost(ctx, userID)
-		if err != nil {
-			return err
-		}
-		props["club_id"], props["probation"] = c.ID, u.Probation
 		return notifications.Notify(ctx, tx, notifications.Event{Kind: notifications.ClubApproved,
 			Recipient: userID, Actor: actor.UserID, TrackID: hostTrack})
 	})
-	if err == nil {
-		analytics.Capture(userID, "read_joined", props)
-	}
-	return err
 }
 
 // Decline says no to a pending request, without a notice. The host's second no is final.
@@ -173,8 +155,7 @@ func (s *Service) Leave(ctx context.Context, actor *auth.Actor, slug string) err
 	if actor == nil {
 		return apperr.ErrForbidden
 	}
-	var clubID string
-	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		q := s.q.WithTx(tx)
 		c, err := q.LockClub(ctx, slug)
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -185,47 +166,29 @@ func (s *Service) Leave(ctx context.Context, actor *auth.Actor, slug string) err
 		if c.HostID != nil && *c.HostID == actor.UserID {
 			return ErrHostStay
 		}
-		clubID = c.ID
 		return detach(ctx, q, c, actor.UserID)
 	})
-	if err == nil {
-		analytics.Capture(actor.UserID, "read_left", analytics.Props{"club_id": clubID, "removed": false})
-	}
-	return err
 }
 
 // Remove takes a member out of the read and tells them.
 func (s *Service) Remove(ctx context.Context, actor *auth.Actor, slug, userID string) error {
-	var clubID string
-	err := s.asHost(ctx, actor, slug, func(q *Queries, tx pgx.Tx, c Club, hostTrack string) error {
+	return s.asHost(ctx, actor, slug, func(q *Queries, tx pgx.Tx, c Club, hostTrack string) error {
 		if userID == actor.UserID {
 			return ErrHostStay
 		}
 		if err := detach(ctx, q, c, userID); err != nil {
 			return err
 		}
-		clubID = c.ID
 		return notifications.Notify(ctx, tx, notifications.Event{Kind: notifications.ClubRemoved,
 			Recipient: userID, Actor: actor.UserID, TrackID: hostTrack})
 	})
-	if err == nil {
-		analytics.Capture(userID, "read_left", analytics.Props{"club_id": clubID, "removed": true})
-	}
-	return err
 }
 
 // End opens every chapter now and closes requests. The tracks and kukis stay.
 func (s *Service) End(ctx context.Context, actor *auth.Actor, slug string) error {
-	var clubID string
-	err := s.asHost(ctx, actor, slug, func(q *Queries, _ pgx.Tx, c Club, _ string) error {
-		clubID = c.ID
+	return s.asHost(ctx, actor, slug, func(q *Queries, _ pgx.Tx, c Club, _ string) error {
 		return q.EndClub(ctx, c.ID)
 	})
-	if err == nil {
-		// shortcut: only an early end sends read_ended; a read that ends on schedule has its end date in the DB. Add a cron event if PostHog needs it.
-		analytics.Capture(actor.UserID, "read_ended", analytics.Props{"club_id": clubID, "early": true})
-	}
-	return err
 }
 
 // asHost runs fn in a transaction with the read locked, when actor hosts it.

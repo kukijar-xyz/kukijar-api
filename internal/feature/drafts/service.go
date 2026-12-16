@@ -307,7 +307,6 @@ func (s *Service) Post(ctx context.Context, actor *auth.Actor, id string, revisi
 		return "", apperr.ErrForbidden
 	}
 	var post posts.Post
-	var content posts.Content
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		if err := s.posts.Reserve(ctx, tx, actor); err != nil {
 			return err
@@ -325,7 +324,7 @@ func (s *Service) Post(ctx context.Context, actor *auth.Actor, id string, revisi
 		if d.TrackID == nil {
 			return apperr.Invalid("track", "Pick a track for this kuki")
 		}
-		content = posts.ParseContent(d.Content)
+		content := posts.ParseContent(d.Content)
 		if post, err = s.posts.Publish(ctx, tx, actor.UserID, *d.TrackID, content); err != nil {
 			return err
 		}
@@ -334,7 +333,6 @@ func (s *Service) Post(ctx context.Context, actor *auth.Actor, id string, revisi
 	if err != nil {
 		return "", err
 	}
-	s.posts.Posted(ctx, post, content)
 	return post.ID, nil
 }
 

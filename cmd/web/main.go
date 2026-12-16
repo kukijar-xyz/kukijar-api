@@ -31,7 +31,6 @@ import (
 	"github.com/orkhan-huseyn/kukijar/internal/feature/tracks"
 	"github.com/orkhan-huseyn/kukijar/internal/feature/trust"
 	"github.com/orkhan-huseyn/kukijar/internal/feature/users"
-	"github.com/orkhan-huseyn/kukijar/internal/platform/analytics"
 	"github.com/orkhan-huseyn/kukijar/internal/platform/auth"
 	"github.com/orkhan-huseyn/kukijar/internal/platform/config"
 	"github.com/orkhan-huseyn/kukijar/internal/platform/db"
@@ -57,8 +56,6 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	applog.ReportErrors(cfg.PostHogKey, cfg.PostHogHost, cfg.Version)
-	analytics.Init(cfg.PostHogKey, cfg.PostHogHost, cfg.SessionSecret)
 	stopTelemetry, err := telemetry.Setup(ctx, cfg.Version)
 	if err != nil {
 		return fmt.Errorf("telemetry: %w", err)

@@ -304,7 +304,7 @@ flowchart LR
 
 - Main measure: the percentage of members on probation at join who become full members before the read ends.
 - Health: the percentage of members who post to half or more of the open chapters, requests to approvals, kukis for each chapter.
-- PostHog events: `read_started`, `read_join_requested`, `read_joined`, `read_left`, `read_ended`. Add `club: true` to the post event.
+- Frontend PostHog events: `read_started`, `read_join_requested`, `read_joined`, `read_left`, `read_ended`. Add `club: true` to the post event.
 - `read_ended` comes only from an early end (`early: true`). A read that ends on schedule has its end date in the database. `read_joined` has `probation`, for the main measure.
 
 ## 5. App and user flow
@@ -343,7 +343,7 @@ No new dependencies.
 | Postgres, pgx, sqlc, goose | Tables, one migration |
 | S3 bucket, `media` | Covers |
 | GitHub Actions `cron` | Chapter opens |
-| PostHog | Events |
+| Frontend PostHog | Events |
 | Vanilla JS, plain CSS | Chapter rows, ISBN fill, drawn cover, dark mode |
 | Open Library | Free book data |
 
@@ -366,4 +366,4 @@ flowchart LR
 | 3. Pages | Start a read, club page, join dialog, chapter page, composer, host tools, Reads page | Browser test: desktop, mobile, light, dark |
 | 4. Daily job | `OpenToday` in the daily cron | Two runs send one notification |
 | 5. ISBN lookup | `Lookup`, cover copy, ISBN field | Fake server: full match, no chapters, not found, timeout |
-| 6. Measures | PostHog events | — |
+| 6. Measures | Frontend PostHog events | — |

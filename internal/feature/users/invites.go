@@ -11,7 +11,6 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/orkhan-huseyn/kukijar/internal/feature/notifications"
-	"github.com/orkhan-huseyn/kukijar/internal/platform/analytics"
 	"github.com/orkhan-huseyn/kukijar/internal/platform/apperr"
 	"github.com/orkhan-huseyn/kukijar/internal/platform/auth"
 )
@@ -85,9 +84,6 @@ func (s *Service) CreateInvite(ctx context.Context, actor *auth.Actor, forName, 
 		inv, err = q.CreateInvite(ctx, CreateInviteParams{Code: rand.Text()[:12], CreatedBy: actor.UserID, Note: note, ForName: forName})
 		return err
 	})
-	if err == nil {
-		analytics.Capture(actor.UserID, "invite_created", analytics.Props{"has_note": note != ""})
-	}
 	return &inv, err
 }
 
@@ -96,8 +92,7 @@ func (s *Service) AcceptInvite(ctx context.Context, actor *auth.Actor, code stri
 	if actor == nil {
 		return apperr.ErrForbidden
 	}
-	var inviter string
-	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		q := s.q.WithTx(tx)
 		u, err := q.GetUser(ctx, actor.UserID)
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -128,13 +123,8 @@ func (s *Service) AcceptInvite(ctx context.Context, actor *auth.Actor, code stri
 		if _, err := q.EndProbation(ctx, u.ID); err != nil {
 			return err
 		}
-		inviter = inv.CreatedBy
 		return notifications.Notify(ctx, tx, notifications.Event{Kind: notifications.InviteAccepted, Recipient: inv.CreatedBy, Actor: u.ID})
 	})
-	if err == nil {
-		analytics.Capture(actor.UserID, "invite_accepted", analytics.Props{"inviter_id": inviter, "$set": map[string]any{"inviter_id": inviter, "probation": false}})
-	}
-	return err
 }
 
 type MyInvites struct {

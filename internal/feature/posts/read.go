@@ -10,9 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/orkhan-huseyn/kukijar/internal/platform/analytics"
 	"github.com/orkhan-huseyn/kukijar/internal/platform/apperr"
-	"github.com/orkhan-huseyn/kukijar/internal/platform/auth"
 	"github.com/orkhan-huseyn/kukijar/internal/platform/markdown"
 )
 
@@ -147,9 +145,4 @@ func DecodeCursor(c string) (time.Time, string, error) {
 // Feed is a track's newest posts with full HTML, for its RSS feed.
 func (s *Service) Feed(ctx context.Context, trackID string) ([]ListTrackFeedRow, error) {
 	return s.q.ListTrackFeed(ctx, trackID)
-}
-
-// Opened sends kuki_opened for whoever reads the kuki, signed in (a) or not.
-func (s *Service) Opened(ctx context.Context, a *auth.Actor, t *Thread) {
-	analytics.Capture(analytics.Viewer(ctx, a), "kuki_opened", analytics.Props{"kuki_id": t.Post.ID, "author_id": t.Post.AuthorID, "track_id": t.Track.ID})
 }

@@ -16,7 +16,6 @@ import (
 
 	"github.com/orkhan-huseyn/kukijar/internal/feature/clubs"
 	"github.com/orkhan-huseyn/kukijar/internal/feature/users"
-	"github.com/orkhan-huseyn/kukijar/internal/platform/analytics"
 	"github.com/orkhan-huseyn/kukijar/internal/platform/apperr"
 	"github.com/orkhan-huseyn/kukijar/internal/platform/auth"
 	"github.com/orkhan-huseyn/kukijar/internal/platform/markdown"
@@ -107,12 +106,11 @@ func (s *Service) Reserve(ctx context.Context, tx pgx.Tx, actor *auth.Actor) err
 	if err := q.LockUser(ctx, actor.UserID); err != nil {
 		return err
 	}
-	left, limit, err := s.allowance(ctx, q, actor)
+	left, _, err := s.allowance(ctx, q, actor)
 	switch {
 	case err != nil:
 		return err
 	case left == 0:
-		analytics.Capture(actor.UserID, "rate_limited", analytics.Props{"limit": limit})
 		return apperr.ErrRateLimited
 	}
 	return nil
@@ -134,34 +132,7 @@ func (s *Service) Create(ctx context.Context, actor *auth.Actor, in CreateInput)
 		p, err = s.Publish(ctx, tx, actor.UserID, in.TrackID, in.Content)
 		return err
 	})
-	if err == nil {
-		s.Posted(ctx, p, in.Content)
-	}
 	return p, err
-}
-
-// Posted sends kuki_posted, with the author's kuki count as a person property. Call it after the commit.
-func (s *Service) Posted(ctx context.Context, p Post, c Content) {
-	props := analytics.Props{"kuki_id": p.ID, "track_id": p.TrackID, "chunk_count": len(c.Chunks),
-		"has_code": false, "has_image": false, "has_math": false, "has_diagram": false, "club": clubs.ClubTrack(ctx, s.pool, p.TrackID)}
-	for _, ch := range c.Chunks {
-		for _, b := range ch.Blocks {
-			switch b.Type {
-			case "code":
-				props["has_code"] = true
-			case "picture":
-				props["has_image"] = true
-			case "formula":
-				props["has_math"] = true
-			case "diagram":
-				props["has_diagram"] = true
-			}
-		}
-	}
-	if n, err := s.q.CountPostsSince(ctx, CountPostsSinceParams{AuthorID: p.AuthorID}); err == nil {
-		props["$set"] = map[string]any{"kukis_count": n}
-	}
-	analytics.Capture(p.AuthorID, "kuki_posted", props)
 }
 
 // Publish creates the post inside the caller's transaction; its created_at is this moment.

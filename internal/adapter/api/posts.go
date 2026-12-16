@@ -106,7 +106,6 @@ func (s *Server) getPost(w http.ResponseWriter, r *http.Request) {
 	}
 	me := userFrom(ctx)
 	own := me != nil && me.ID == t.Post.AuthorID
-	s.Posts.Opened(ctx, a, t)
 	out := Thread{ID: t.Post.ID, Title: t.Post.Title, Author: s.person(t.Author.Handle, t.Author.DisplayName, t.Author.Color, t.Author.AvatarPath),
 		Track:  TrackFull{TrackRef{t.Track.ID, t.Track.Slug, t.Track.Title}, t.Track.Status, t.Track.Description},
 		StepID: t.Post.StepID, StepTitle: t.Step.Title,

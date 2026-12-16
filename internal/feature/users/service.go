@@ -18,7 +18,6 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/orkhan-huseyn/kukijar/internal/feature/notifications"
-	"github.com/orkhan-huseyn/kukijar/internal/platform/analytics"
 	"github.com/orkhan-huseyn/kukijar/internal/platform/apperr"
 	"github.com/orkhan-huseyn/kukijar/internal/platform/auth"
 )
@@ -120,9 +119,6 @@ func (s *Service) Onboard(ctx context.Context, actor *auth.Actor, in OnboardInpu
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == "users_handle_key" {
 		return nil, taken(handle) // lost a race with another signup
-	}
-	if err == nil {
-		analytics.Capture(u.ID, "signed_up", analytics.Props{"provider": actor.Provider, "$set": map[string]any{"handle": u.Handle}})
 	}
 	return &u, err
 }
@@ -259,13 +255,6 @@ func (s *Service) MaybeEndProbation(ctx context.Context, tx pgx.Tx, userID strin
 	if err != nil || n != 1 {
 		return false, err
 	}
-	route := "checks"
-	if !(p.PeopleOK() && p.PostsOK() && p.WeekOK()) {
-		route = "slow"
-	}
-	// shortcut: sent before the caller commits; a rollback after this point would leave a stray event.
-	analytics.Capture(userID, "probation_ended", analytics.Props{"route": route, "people": p.People, "posts": p.Posts,
-		"slow_posts": p.SlowPosts, "$set": map[string]any{"probation": false}})
 	return true, notifications.Notify(ctx, tx, notifications.Event{Kind: notifications.ProbationEnded, Recipient: userID})
 }
 

@@ -8,7 +8,6 @@ import (
 
 	"github.com/orkhan-huseyn/kukijar/internal/adapter/cron"
 	"github.com/orkhan-huseyn/kukijar/internal/feature/posts"
-	"github.com/orkhan-huseyn/kukijar/internal/platform/analytics"
 	applog "github.com/orkhan-huseyn/kukijar/internal/platform/log"
 )
 
@@ -43,7 +42,7 @@ func NewRouter(d Deps) http.Handler {
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 404, "not_found", "No such endpoint.", "")
 	})
-	return s.cors(analytics.Visitors(applog.Requests(withZone(mux), Panic, d.RequestLog)))
+	return s.cors(applog.Requests(withZone(mux), Panic, d.RequestLog))
 }
 
 func withZone(next http.Handler) http.Handler {
