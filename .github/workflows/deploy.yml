@@ -1,0 +1,96 @@
+name: deploy
+# Manual only: Actions → deploy → Run workflow. Nothing deploys on push.
+# 1. runs the tests, 2. copies the app's settings from this repo's secrets and variables to Railway,
+# 3. uploads this commit to Railway and builds it there, 4. waits until the live site serves it.
+# Railway's CLI runs only inside the GitHub runner below; nothing is installed on anyone's machine.
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  test:
+    uses: ./.github/workflows/ci.yml
+
+  deploy:
+    needs: test
+    runs-on: ubuntu-latest
+    container: ghcr.io/railwayapp/cli:latest
+    env:
+      RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }} # project token for the production environment
+      SERVICE: ${{ vars.RAILWAY_SERVICE || 'kukijar-api' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check settings are in place
+        env:
+          APP_URL: ${{ vars.APP_URL }}
+          SESSION_COOKIE_SECRET: ${{ secrets.SESSION_COOKIE_SECRET }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          GITHUB_CLIENT_ID: ${{ vars.OAUTH_GITHUB_CLIENT_ID }}
+          GITHUB_CLIENT_SECRET: ${{ secrets.OAUTH_GITHUB_CLIENT_SECRET }}
+          GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+        run: |
+          missing=""
+          for k in RAILWAY_TOKEN APP_URL SESSION_COOKIE_SECRET CRON_SECRET \
+                   GITHUB_CLIENT_ID GITHUB_CLIENT_SECRET GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET; do
+            eval "v=\${$k}"
+            [ -n "$v" ] || missing="$missing $k"
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::Missing repo secrets/variables:$missing (Settings → Secrets and variables → Actions)"
+            exit 1
+          fi
+
+      - name: Copy settings to Railway
+        env:
+          APP_URL: ${{ vars.APP_URL }}
+          SESSION_COOKIE_SECRET: ${{ secrets.SESSION_COOKIE_SECRET }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          GITHUB_CLIENT_ID: ${{ vars.OAUTH_GITHUB_CLIENT_ID }}
+          GITHUB_CLIENT_SECRET: ${{ secrets.OAUTH_GITHUB_CLIENT_SECRET }}
+          GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          POSTHOG_KEY: ${{ vars.POSTHOG_KEY }}
+          POSTHOG_HOST: ${{ vars.POSTHOG_HOST }}
+          MOBILE_REDIRECT_URL: ${{ vars.MOBILE_REDIRECT_URL }}
+          APPLE_BUNDLE_ID: ${{ vars.APPLE_BUNDLE_ID }}
+          OTEL_EXPORTER_OTLP_ENDPOINT: ${{ vars.OTEL_EXPORTER_OTLP_ENDPOINT }}
+          OTEL_EXPORTER_OTLP_HEADERS: ${{ vars.OTEL_EXPORTER_OTLP_HEADERS }}
+          OTEL_EXPORTER_OTLP_PROTOCOL: ${{ vars.OTEL_EXPORTER_OTLP_PROTOCOL }}
+          OTEL_SERVICE_NAME: ${{ vars.OTEL_SERVICE_NAME }}
+        run: |
+          for k in APP_URL \
+                   SESSION_COOKIE_SECRET CRON_SECRET GITHUB_CLIENT_ID GITHUB_CLIENT_SECRET GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET; do
+            eval "v=\${$k}"
+            railway variable set "$k=$v" --service "$SERVICE" --skip-deploys >/dev/null
+          done
+          for k in POSTHOG_KEY POSTHOG_HOST MOBILE_REDIRECT_URL APPLE_BUNDLE_ID \
+                   OTEL_EXPORTER_OTLP_ENDPOINT OTEL_EXPORTER_OTLP_HEADERS OTEL_EXPORTER_OTLP_PROTOCOL OTEL_SERVICE_NAME; do # optional: copied only when set
+            eval "v=\${$k}"
+            [ -z "$v" ] || railway variable set "$k=$v" --service "$SERVICE" --skip-deploys >/dev/null
+          done
+          railway variable set "PORT=8080" --service "$SERVICE" --skip-deploys >/dev/null
+          railway variable set "APP_VERSION=$GITHUB_SHA" --service "$SERVICE" --skip-deploys >/dev/null
+
+      - name: Build and deploy on Railway
+        run: railway up --ci --service "$SERVICE"
+
+  verify:
+    needs: deploy
+    runs-on: ubuntu-latest
+    env:
+      APP_URL: ${{ vars.APP_URL }}
+    steps:
+      - name: Wait until the live site serves this commit
+        run: |
+          for i in $(seq 1 30); do
+            v=$(curl -fsS -o /dev/null -D - --max-time 20 "$APP_URL/healthz?db=1" | tr -d '\r' | awk -F': ' 'tolower($1)=="x-app-version"{print $2}') || true
+            if [ "$v" = "$GITHUB_SHA" ]; then echo "Live on $APP_URL with database: $GITHUB_SHA"; exit 0; fi
+            echo "Waiting (serving: ${v:-nothing yet})"; sleep 10
+          done
+          echo "::error::$APP_URL did not serve $GITHUB_SHA with a working database within 5 minutes. Check Railway's deploy logs."
+          exit 1

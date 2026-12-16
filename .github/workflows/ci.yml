@@ -1,0 +1,29 @@
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call: # the deploy workflow runs these tests first
+  workflow_dispatch: # Actions → ci → Run workflow, e.g. after a run failed to start
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: kukilog
+          POSTGRES_PASSWORD: kukilog
+          POSTGRES_DB: kukilog
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U kukilog" --health-interval 2s --health-retries 15
+    env:
+      TEST_DATABASE_URL: postgres://kukilog:kukilog@localhost:5432/kukilog?sslmode=disable
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go vet ./...
+      - run: go test ./...
+      - run: CGO_ENABLED=0 go build ./cmd/web

@@ -1,0 +1,492 @@
+openapi: 3.1.0
+info:
+  title: kukijar REST API
+  version: 1.0.0
+  description: |
+    JSON API for the separate Next.js frontend and mobile apps. Production services and database
+    rules (probation, daily allowance, folding, invites) are preserved.
+
+    **Signing in.** Send `Authorization: Bearer <token>` on every request. Cookies are ignored. Tokens
+    last 30 days; call `POST /api/v1/auth/refresh` on launch to get a fresh one. Signing out is dropping
+    the token: tokens are not stored on the server.
+
+    - **GitHub or Google**: make a PKCE pair (`verifier`, `challenge = base64url(sha256(verifier))`, no
+      padding). Browsers navigate to `GET /auth/{github|google}?code_challenge=<challenge>` and return
+      to `FRONTEND_URL/auth/callback?code=<code>`. Mobile clients use `app_challenge` instead and
+      return to `MOBILE_REDIRECT_URL`. Cancellation/failure returns `?error=cancelled` / `?error=failed`. Trade the code and
+      the verifier at `POST /api/v1/auth/token` within two minutes.
+    - **Apple** (iOS): run Sign in with Apple with a nonce, then send the identity token, the raw nonce
+      and, on the first sign-in, the name Apple gave you to `POST /api/v1/auth/apple`.
+
+    A new account has a token but no profile: `onboarded` is false and most endpoints answer `403`
+    with code `onboarding_required` until `POST /api/v1/me` creates the profile.
+
+    **Errors** are `{"error": {"code", "message", "field"}}`. `message` is written for people and can
+    be shown as is; `field` names the input it is about (422 only).
+
+    **HTML.** Kuki chunks and excerpts are sanitized HTML made by the server; clients send content (see Content), never HTML.
+    Images in them are linked as `/media/…`, relative to the API host. Avatar URLs are absolute.
+
+    **Browsers.** CORS allows only FRONTEND_URL, with Authorization, Content-Type and X-Timezone
+    headers; preflight returns 204 (403 for other origins, methods or headers). Cookies do not
+    authenticate API calls. Send X-Timezone with an IANA name for the daily allowance; invalid or
+    missing names use UTC. API responses use Cache-Control: no-store. Share and invite links point
+    at FRONTEND_URL; media URLs point at APP_URL. Wrong API methods return JSON 405 with Allow.
+    Requests over the 1 MiB JSON body limit return 413; malformed or extra JSON values return 422.
+    Unexpected failures return JSON 500. Without DATABASE_URL, /api/ returns JSON 503.
+
+    **Paging.** Lists that page return `next`; pass it back as `?cursor=`. No `next` means the last page.
+servers:
+  - url: "{app_url}"
+    description: The server's APP_URL
+    variables:
+      app_url: { default: "http://localhost:8080" }
+security:
+  - bearer: []
+tags:
+  - name: Auth
+  - name: Me
+  - name: Feed
+  - name: Kukis
+  - name: Tracks
+  - name: People
+  - name: Notifications
+  - name: Invites
+  - name: Discover
+  - name: Drafts
+  - name: Roadmaps
+  - name: Reads
+
+paths:
+  /healthz:
+    get:
+      summary: Liveness and optional database readiness
+      security: []
+      parameters:
+        - { name: db, in: query, schema: { type: string, enum: ["1"] } }
+      responses:
+        "200":
+          description: Healthy
+          headers:
+            X-App-Version: { schema: { type: string }, description: Deployed commit }
+          content: { text/plain: { schema: { type: string, const: ok } } }
+        "503": { description: Database absent or unavailable, content: { text/plain: { schema: { type: string } } } }
+  /auth/{provider}:
+    get:
+      summary: Start browser OAuth with a client-generated S256 challenge
+      security: []
+      description: Navigate here; do not fetch. Exactly one challenge is required. Return URLs are configured, never supplied by the caller.
+      parameters:
+        - { name: provider, in: path, required: true, schema: { type: string, enum: [github, google] } }
+        - { name: code_challenge, in: query, schema: { type: string }, description: Next.js S256 challenge; returns to FRONTEND_URL/auth/callback }
+        - { name: app_challenge, in: query, schema: { type: string }, description: Mobile S256 challenge; returns to MOBILE_REDIRECT_URL }
+      responses:
+        "303": { description: Provider redirect with short-lived HttpOnly SameSite=Lax flow cookies, headers: { Location: { schema: { type: string, format: uri } } } }
+        "404": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+  /auth/{provider}/callback:
+    get:
+      summary: OAuth provider callback
+      description: Requires the flow cookies and matching state. Clears the cookies and redirects with a two-minute PKCE-bound code or an error. No API session cookie is issued.
+      security: []
+      parameters:
+        - { name: provider, in: path, required: true, schema: { type: string, enum: [github, google] } }
+        - { name: state, in: query, required: true, schema: { type: string } }
+        - { name: code, in: query, schema: { type: string } }
+        - { name: error, in: query, schema: { type: string } }
+      responses:
+        "303": { description: Frontend or mobile callback, headers: { Location: { schema: { type: string, format: uri } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /media/{path}:
+    get:
+      summary: Stream an image from the private bucket
+      description: Path can contain slashes. Unpublished pictures require their owner's Bearer token; cookies are ignored. Published images and avatars are public. Draft responses are private/no-cache; public images cache for one year. Range and conditional requests are supported.
+      security: [{}, { bearer: [] }]
+      parameters:
+        - { name: path, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Image bytes, content: { "image/*": { schema: { type: string, format: binary } } } }
+        "206": { description: Partial image bytes }
+        "304": { description: Not modified }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "416": { description: Unsatisfiable byte range }
+        "502": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /og/p/{file}:
+    get:
+      summary: Render a kuki share card
+      security: []
+      parameters:
+        - { name: file, in: path, required: true, schema: { type: string }, description: Post ID followed by .png }
+        - { name: v, in: query, schema: { type: string }, description: Versioned URL caches for one year; otherwise one hour }
+      responses:
+        "200": { description: Share card, content: { image/png: { schema: { type: string, format: binary } } } }
+        "404": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+  /sitemap.xml:
+    get:
+      summary: Public frontend URLs for search crawlers
+      security: []
+      responses:
+        "200": { description: Sitemap with FRONTEND_URL links, content: { application/xml: { schema: { type: string } } } }
+        "500": { $ref: "#/components/responses/Error" }
+  /api/v1/users/{handle}/tracks/{slug}/rss.xml:
+    get:
+      summary: Track RSS with sanitized kuki content
+      security: []
+      parameters:
+        - { name: handle, in: path, required: true, schema: { type: string } }
+        - { name: slug, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: RSS 2.0, content: { application/rss+xml: { schema: { type: string } } } }
+        "404": { $ref: "#/components/responses/Error" }
+  /internal/cron/daily:
+    post:
+      summary: Run probation, notification, draft, image, trust and chapter jobs
+      security: [{ cron: [] }]
+      responses:
+        "204": { description: Jobs completed }
+        "403": { description: Missing or wrong cron secret, content: { text/plain: { schema: { type: string } } } }
+        "500": { description: Job failed; safe to retry, content: { text/plain: { schema: { type: string } } } }
+  /api/v1/auth/token:
+    post:
+      tags: [Auth]
+      summary: Trade a GitHub/Google sign-in code for a token
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code, code_verifier]
+              additionalProperties: false
+              properties:
+                code: { type: string, description: From the frontend or mobile callback redirect. Valid for two minutes. }
+                code_verifier: { type: string, description: The PKCE verifier behind the code_challenge or app_challenge sent at the start. }
+      responses:
+        "200": { $ref: "#/components/responses/Token" }
+        "401": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+
+  /api/v1/auth/apple:
+    post:
+      tags: [Auth]
+      summary: Sign in with Apple (iOS)
+      description: Answers 404 while the server has no APPLE_BUNDLE_ID.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [identity_token, nonce]
+              additionalProperties: false
+              properties:
+                identity_token: { type: string, description: ASAuthorizationAppleIDCredential.identityToken as a string. }
+                nonce: { type: string, description: The raw nonce; the Apple request carried its SHA-256 (hex). }
+                name: { type: string, description: The full name Apple gives the app on the first sign-in only. Prefills onboarding. }
+      responses:
+        "200": { $ref: "#/components/responses/Token" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /api/v1/auth/refresh:
+    post:
+      tags: [Auth]
+      summary: Swap a valid token for a fresh 30-day one
+      responses:
+        "200": { $ref: "#/components/responses/Token" }
+        "401": { $ref: "#/components/responses/Error" }
+
+  /api/v1/me:
+    get:
+      tags: [Me]
+      summary: The signed-in person, with their private standing
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Me" } } } }
+        "401": { $ref: "#/components/responses/Error" }
+        "403":
+          description: onboarding_required, with what the sign-in gives to prefill the profile.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: "#/components/schemas/Error" }
+                  - type: object
+                    properties:
+                      provider: { type: string, enum: [github, google, apple] }
+                      suggested_name: { type: string, description: From the provider; absent when it gave none. }
+    post:
+      tags: [Me]
+      summary: Create the profile after the first sign-in (onboarding)
+      description: Calling it again returns the existing profile.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [handle, display_name]
+              additionalProperties: false
+              properties:
+                handle: { type: string, minLength: 3, maxLength: 20, description: "Lowercase letters, digits and _. Check it live with GET /api/v1/handles/{handle}." }
+                display_name: { type: string, maxLength: 50 }
+                color: { type: string, description: One of GET /api/v1/colors. Empty picks one at random. }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/Me" } } } }
+        "401": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+    patch:
+      tags: [Me]
+      summary: Edit profile
+      description: Any of the fields; the ones left out keep their value. The handle never changes.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                display_name: { type: string, maxLength: 50 }
+                bio: { type: string, maxLength: 160 }
+                color: { type: string }
+                theme: { type: string, enum: [light, dark, system] }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Me" } } } }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+
+  /api/v1/me/avatar:
+    put:
+      tags: [Me]
+      summary: Upload a profile picture
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [photo]
+              properties:
+                photo: { type: string, format: binary, description: "JPEG, PNG, GIF or WebP, up to 5 MB." }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { type: object, properties: { photo_url: { type: string, format: uri } } }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "413": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+    delete:
+      tags: [Me]
+      summary: Remove the profile picture
+      responses:
+        "204": { description: Removed }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+
+  /api/v1/me/saved:
+    get:
+      tags: [Me]
+      summary: Saved kukis, newest save first
+      description: Only the viewer sees what they save.
+      parameters: [{ $ref: "#/components/parameters/cursor" }]
+      responses:
+        "200": { $ref: "#/components/responses/Cards" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+
+  /api/v1/me/following:
+    get:
+      tags: [Me]
+      summary: Every track in the viewer's feed
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties: { tracks: { type: array, items: { $ref: "#/components/schemas/FollowedTrack" } } }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+
+  /api/v1/me/slop-reasons:
+    get:
+      tags: [Me]
+      summary: Every Slop reason on the viewer's own kukis
+      description: Only the author and moderators see these.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties: { posts: { type: array, items: { $ref: "#/components/schemas/SlopGroup" } } }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+
+  /api/v1/handles/{handle}:
+    get:
+      tags: [Me]
+      summary: Is this handle free? (the onboarding live check)
+      security: [{}, { bearer: [] }]
+      parameters: [{ name: handle, in: path, required: true, schema: { type: string } }]
+      responses:
+        "200": { $ref: "#/components/responses/Availability" }
+
+  /api/v1/colors:
+    get:
+      tags: [Me]
+      summary: The profile colors to pick from
+      security: [{}, { bearer: [] }]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { type: object, properties: { colors: { type: array, items: { type: string } } } }
+
+  /api/v1/feed:
+    get:
+      tags: [Feed]
+      summary: The signed-in feed
+      description: Kukis from followed tracks, newest first, with the track filter chips and "Add it to your feed?" prompts.
+      parameters:
+        - { name: track, in: query, schema: { type: string }, description: A followed track's id, to show only it. }
+        - { $ref: "#/components/parameters/cursor" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: "#/components/schemas/CardPage" }
+                  - type: object
+                    properties:
+                      following: { type: array, items: { $ref: "#/components/schemas/FollowedTrack" } }
+                      prompts:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            track: { $ref: "#/components/schemas/TrackRef" }
+                            owner: { $ref: "#/components/schemas/Person" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+
+  /api/v1/feed/public:
+    get:
+      tags: [Feed]
+      summary: Everyone's newest kukis (signed-out reading)
+      security: [{}, { bearer: [] }]
+      parameters:
+        - { name: topic, in: query, schema: { type: string }, description: A topic slug. }
+        - { $ref: "#/components/parameters/cursor" }
+      responses:
+        "200": { $ref: "#/components/responses/Cards" }
+        "422": { $ref: "#/components/responses/Error" }
+
+  /api/v1/follow-prompts/{track}:
+    post:
+      tags: [Feed]
+      summary: Answer "X started a new track. Add it to your feed?"
+      parameters: [{ name: track, in: path, required: true, schema: { type: string }, description: Track id. }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [add]
+              additionalProperties: false
+              properties: { add: { type: boolean, description: true adds the track, false dismisses the prompt. } }
+      responses:
+        "204": { description: Done }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /api/v1/posts:
+    post:
+      tags: [Kukis]
+      summary: Post a kuki
+      description: Uses one of the day's posts (see standing.posts_left). Needs a profile first.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [track_id, content]
+              additionalProperties: false
+              properties:
+                track_id: { type: string }
+                content: { $ref: "#/components/schemas/Content" }
+      responses:
+        "201":
+          description: Created
+          content: { application/json: { schema: { type: object, properties: { id: { type: string } } } } }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+
+  /api/v1/posts/{id}:
+    parameters: [{ $ref: "#/components/parameters/postId" }]
+    get:
+      tags: [Kukis]
+      summary: A kuki with every chunk (the cookie thread)
+      security: [{}, { bearer: [] }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Thread" } } } }
+        "404": { $ref: "#/components/responses/Error" }
+    put:
+      tags: [Kukis]
+      summary: Edit an own kuki
+      description: Replaces every chunk; the track stays. Edits don't use the daily allowance. Editing a folded kuki reopens it.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [content]
+              additionalProperties: false
+              properties: { content: { $ref: "#/components/schemas/Content" } }
+      responses:
+        "200":
+          description: Saved
+          content:
+            application/json:
+              schema: { type: object, properties: { id: { type: string }, reopened: { type: boolean } } }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+    delete:
+      tags: [Kukis]
+      summary: Delete an own kuki
+      description: >-
+        The kuki is hidden everywhere, and GET answers 404 from now on. It still counts toward the day's posts. Undo it
+        with POST /api/v1/posts/{id}/restore. The answer is all the Undo screen shows.
+      responses:
+        "200":
+          description: Deleted
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id: { type: string }
+                  label: { type: string, description: The title, or the start of the first chunk. }
