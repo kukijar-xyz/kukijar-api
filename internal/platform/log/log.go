@@ -14,6 +14,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"go.opentelemetry.io/otel/trace"
 )
 
 // Setup logs JSON to stdout with the code location of each line, plus request_id and user_id for lines
@@ -44,11 +46,15 @@ func RequestID(ctx context.Context) string {
 }
 
 func requestAttrs(ctx context.Context) []slog.Attr {
+	var as []slog.Attr
+	if sc := trace.SpanContextFromContext(ctx); sc.IsValid() {
+		as = append(as, slog.String("trace_id", sc.TraceID().String()), slog.String("span_id", sc.SpanID().String()))
+	}
 	ri, ok := ctx.Value(requestKey{}).(*requestInfo)
 	if !ok {
-		return nil
+		return as
 	}
-	as := []slog.Attr{slog.String("request_id", ri.id)}
+	as = append(as, slog.String("request_id", ri.id))
 	if ri.userID != "" {
 		as = append(as, slog.String("user_id", ri.userID))
 	}
