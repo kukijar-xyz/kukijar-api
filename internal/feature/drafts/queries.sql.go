@@ -220,3 +220,33 @@ func (q *Queries) TrashDraft(ctx context.Context, arg TrashDraftParams) (int64, 
 	}
 	return result.RowsAffected(), nil
 }
+
+const updateDraft = `-- name: UpdateDraft :one
+UPDATE drafts SET content = $3, track_id = $4, revision = revision + 1, updated_at = now()
+WHERE id = $1 AND revision = $2 AND status = 'editing' AND deleted_at IS NULL
+RETURNING revision, updated_at
+`
+
+type UpdateDraftParams struct {
+	ID       string
+	Revision int32
+	Content  []byte
+	TrackID  *string
+}
+
+type UpdateDraftRow struct {
+	Revision  int32
+	UpdatedAt time.Time
+}
+
+func (q *Queries) UpdateDraft(ctx context.Context, arg UpdateDraftParams) (UpdateDraftRow, error) {
+	row := q.db.QueryRow(ctx, updateDraft,
+		arg.ID,
+		arg.Revision,
+		arg.Content,
+		arg.TrackID,
+	)
+	var i UpdateDraftRow
+	err := row.Scan(&i.Revision, &i.UpdatedAt)
+	return i, err
+}
