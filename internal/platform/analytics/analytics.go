@@ -44,3 +44,47 @@ func Visitors(next http.Handler) http.Handler {
 		if ip = strings.TrimSpace(ip); ip == "" {
 			ip, _, _ = net.SplitHostPort(r.RemoteAddr)
 		}
+		h := sha256.Sum256([]byte(salt + "|" + time.Now().UTC().Format(time.DateOnly) + "|" + ip + "|" + r.UserAgent()))
+		id := visitorPrefix + hex.EncodeToString(h[:12])
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), visitorKey{}, id)))
+	})
+}
+
+// Viewer is who to count for an action anyone can take: the signed-in person, or else today's visitor ID.
+func Viewer(ctx context.Context, a *auth.Actor) string {
+	if a != nil {
+		return a.UserID
+	}
+	id, _ := ctx.Value(visitorKey{}).(string)
+	return id
+}
+
+// Props are an event's properties.
+type Props map[string]any
+
+// Capture sends one event in the background. userID is the person who acted, or a Viewer visitor ID (or "")
+// for a signed-out reader, whose event makes no person profile. A "$set" prop updates the person's properties.
+func Capture(userID, event string, props Props) {
+	if key == "" {
+		return
+	}
+	if props == nil {
+		props = Props{}
+	}
+	if userID == "" {
+		userID = "anonymous"
+	}
+	if userID == "anonymous" || strings.HasPrefix(userID, visitorPrefix) {
+		props["$process_person_profile"] = false
+	}
+	body, _ := json.Marshal(map[string]any{"api_key": key, "event": event, "distinct_id": userID,
+		"timestamp": time.Now(), "properties": props})
+	go func() {
+		resp, err := client.Post(url, "application/json", bytes.NewReader(body))
+		if err != nil {
+			slog.Warn("analytics: send failed", "event", event, "err", err)
+			return
+		}
+		resp.Body.Close()
+	}()
+}
