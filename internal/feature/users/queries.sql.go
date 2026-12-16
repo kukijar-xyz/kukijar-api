@@ -135,3 +135,425 @@ type GetInviteRow struct {
 func (q *Queries) GetInvite(ctx context.Context, code string) (GetInviteRow, error) {
 	row := q.db.QueryRow(ctx, getInvite, code)
 	var i GetInviteRow
+	err := row.Scan(
+		&i.Invite.Code,
+		&i.Invite.CreatedBy,
+		&i.Invite.Note,
+		&i.Invite.UsedBy,
+		&i.Invite.CreatedAt,
+		&i.Invite.ExpiresAt,
+		&i.Invite.UsedAt,
+		&i.Invite.ForName,
+		&i.Invite.CancelledAt,
+		&i.Invite.ReturnedAt,
+		&i.User.ID,
+		&i.User.Handle,
+		&i.User.DisplayName,
+		&i.User.Bio,
+		&i.User.Color,
+		&i.User.InvitedBy,
+		&i.User.Trust,
+		&i.User.Probation,
+		&i.User.InvitesLeft,
+		&i.User.IsModerator,
+		&i.User.CreatedAt,
+		&i.User.AvatarPath,
+		&i.User.ProfileUpdatedAt,
+		&i.User.ProbationEndedAt,
+		&i.User.NotificationsSeenAt,
+		&i.User.NotifyReactions,
+		&i.User.NotifyFollows,
+		&i.User.NotifyNewTracks,
+		&i.User.Theme,
+		&i.User.TrustWeek,
+	)
+	return i, err
+}
+
+const getUser = `-- name: GetUser :one
+SELECT id, handle, display_name, bio, color, invited_by, trust, probation, invites_left, is_moderator, created_at, avatar_path, profile_updated_at, probation_ended_at, notifications_seen_at, notify_reactions, notify_follows, notify_new_tracks, theme, trust_week FROM users WHERE id = $1
+`
+
+func (q *Queries) GetUser(ctx context.Context, id string) (User, error) {
+	row := q.db.QueryRow(ctx, getUser, id)
+	var i User
+	err := row.Scan(
+		&i.ID,
+		&i.Handle,
+		&i.DisplayName,
+		&i.Bio,
+		&i.Color,
+		&i.InvitedBy,
+		&i.Trust,
+		&i.Probation,
+		&i.InvitesLeft,
+		&i.IsModerator,
+		&i.CreatedAt,
+		&i.AvatarPath,
+		&i.ProfileUpdatedAt,
+		&i.ProbationEndedAt,
+		&i.NotificationsSeenAt,
+		&i.NotifyReactions,
+		&i.NotifyFollows,
+		&i.NotifyNewTracks,
+		&i.Theme,
+		&i.TrustWeek,
+	)
+	return i, err
+}
+
+const getUserByHandle = `-- name: GetUserByHandle :one
+SELECT id, handle, display_name, bio, color, invited_by, trust, probation, invites_left, is_moderator, created_at, avatar_path, profile_updated_at, probation_ended_at, notifications_seen_at, notify_reactions, notify_follows, notify_new_tracks, theme, trust_week FROM users WHERE handle = $1
+`
+
+func (q *Queries) GetUserByHandle(ctx context.Context, handle string) (User, error) {
+	row := q.db.QueryRow(ctx, getUserByHandle, handle)
+	var i User
+	err := row.Scan(
+		&i.ID,
+		&i.Handle,
+		&i.DisplayName,
+		&i.Bio,
+		&i.Color,
+		&i.InvitedBy,
+		&i.Trust,
+		&i.Probation,
+		&i.InvitesLeft,
+		&i.IsModerator,
+		&i.CreatedAt,
+		&i.AvatarPath,
+		&i.ProfileUpdatedAt,
+		&i.ProbationEndedAt,
+		&i.NotificationsSeenAt,
+		&i.NotifyReactions,
+		&i.NotifyFollows,
+		&i.NotifyNewTracks,
+		&i.Theme,
+		&i.TrustWeek,
+	)
+	return i, err
+}
+
+const giveInvitesBack = `-- name: GiveInvitesBack :exec
+UPDATE users SET invites_left = invites_left + $2 WHERE id = $1
+`
+
+type GiveInvitesBackParams struct {
+	ID          string
+	InvitesLeft int32
+}
+
+func (q *Queries) GiveInvitesBack(ctx context.Context, arg GiveInvitesBackParams) error {
+	_, err := q.db.Exec(ctx, giveInvitesBack, arg.ID, arg.InvitesLeft)
+	return err
+}
+
+const listInvites = `-- name: ListInvites :many
+SELECT invites.code, invites.created_by, invites.note, invites.used_by, invites.created_at, invites.expires_at, invites.used_at, invites.for_name, invites.cancelled_at, invites.returned_at, COALESCE(u.handle, '')::text AS used_handle, u.display_name AS used_name, u.color AS used_color, u.avatar_path AS used_photo
+FROM invites LEFT JOIN users u ON u.id = invites.used_by
+WHERE invites.created_by = $1
+ORDER BY invites.created_at DESC
+LIMIT 50
+`
+
+type ListInvitesRow struct {
+	Invite     Invite
+	UsedHandle string
+	UsedName   *string
+	UsedColor  *string
+	UsedPhoto  *string
+}
+
+func (q *Queries) ListInvites(ctx context.Context, createdBy string) ([]ListInvitesRow, error) {
+	rows, err := q.db.Query(ctx, listInvites, createdBy)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListInvitesRow
+	for rows.Next() {
+		var i ListInvitesRow
+		if err := rows.Scan(
+			&i.Invite.Code,
+			&i.Invite.CreatedBy,
+			&i.Invite.Note,
+			&i.Invite.UsedBy,
+			&i.Invite.CreatedAt,
+			&i.Invite.ExpiresAt,
+			&i.Invite.UsedAt,
+			&i.Invite.ForName,
+			&i.Invite.CancelledAt,
+			&i.Invite.ReturnedAt,
+			&i.UsedHandle,
+			&i.UsedName,
+			&i.UsedColor,
+			&i.UsedPhoto,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockInvite = `-- name: LockInvite :one
+SELECT code, created_by, note, used_by, created_at, expires_at, used_at, for_name, cancelled_at, returned_at FROM invites WHERE code = $1 FOR UPDATE
+`
+
+func (q *Queries) LockInvite(ctx context.Context, code string) (Invite, error) {
+	row := q.db.QueryRow(ctx, lockInvite, code)
+	var i Invite
+	err := row.Scan(
+		&i.Code,
+		&i.CreatedBy,
+		&i.Note,
+		&i.UsedBy,
+		&i.CreatedAt,
+		&i.ExpiresAt,
+		&i.UsedAt,
+		&i.ForName,
+		&i.CancelledAt,
+		&i.ReturnedAt,
+	)
+	return i, err
+}
+
+const lockProbation = `-- name: LockProbation :one
+
+SELECT probation FROM users WHERE id = $1 FOR UPDATE
+`
+
+// no posts yet: the clocks start with the first
+func (q *Queries) LockProbation(ctx context.Context, id string) (bool, error) {
+	row := q.db.QueryRow(ctx, lockProbation, id)
+	var probation bool
+	err := row.Scan(&probation)
+	return probation, err
+}
+
+const onProbation = `-- name: OnProbation :many
+SELECT id FROM users u WHERE probation AND EXISTS (SELECT 1 FROM posts p WHERE p.author_id = u.id)
+`
+
+// Only people with a kuki: without one, no check can pass.
+func (q *Queries) OnProbation(ctx context.Context) ([]string, error) {
+	rows, err := q.db.Query(ctx, onProbation)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const probationProgress = `-- name: ProbationProgress :one
+WITH valued AS (
+    SELECT r.user_id, r.post_id FROM reactions r JOIN posts p ON p.id = r.post_id
+    WHERE p.author_id = $1 AND r.kind <> 'slop'
+    UNION
+    SELECT s.user_id, s.post_id FROM saves s JOIN posts p ON p.id = s.post_id
+    WHERE p.author_id = $1
+), counted AS (
+    SELECT v.user_id, v.post_id FROM valued v
+    JOIN users voucher ON voucher.id = v.user_id
+    JOIN users u ON u.id = $1
+    WHERE NOT voucher.probation AND voucher.trust >= 0.8 AND v.user_id <> u.id
+)
+SELECT
+    (SELECT count(DISTINCT user_id) FROM counted)::int AS people,
+    (SELECT count(DISTINCT post_id) FROM counted)::int AS posts,
+    EXISTS (SELECT 1 FROM posts f WHERE f.author_id = $1 AND f.folded) AS folded,
+    (SELECT count(*) FROM posts a WHERE a.author_id = $1)::int AS all_posts,
+    COALESCE((SELECT min(m.created_at) FROM posts m WHERE m.author_id = $1), now())::timestamptz AS first_post
+`
+
+type ProbationProgressRow struct {
+	People    int32
+	Posts     int32
+	Folded    bool
+	AllPosts  int32
+	FirstPost time.Time
+}
+
+// The four checks for leaving probation, plus the slow route. Members who value a post: a good reaction or a save
+// from someone established (off probation, trust Steady or higher); the author doesn't count.
+func (q *Queries) ProbationProgress(ctx context.Context, userID string) (ProbationProgressRow, error) {
+	row := q.db.QueryRow(ctx, probationProgress, userID)
+	var i ProbationProgressRow
+	err := row.Scan(
+		&i.People,
+		&i.Posts,
+		&i.Folded,
+		&i.AllPosts,
+		&i.FirstPost,
+	)
+	return i, err
+}
+
+const returnExpiredInvites = `-- name: ReturnExpiredInvites :execrows
+UPDATE invites SET returned_at = now()
+WHERE created_by = $1 AND used_by IS NULL AND returned_at IS NULL AND expires_at <= now()
+`
+
+func (q *Queries) ReturnExpiredInvites(ctx context.Context, createdBy string) (int64, error) {
+	result, err := q.db.Exec(ctx, returnExpiredInvites, createdBy)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const setAvatar = `-- name: SetAvatar :exec
+UPDATE users SET avatar_path = $2, profile_updated_at = now() WHERE id = $1
+`
+
+type SetAvatarParams struct {
+	ID         string
+	AvatarPath *string
+}
+
+func (q *Queries) SetAvatar(ctx context.Context, arg SetAvatarParams) error {
+	_, err := q.db.Exec(ctx, setAvatar, arg.ID, arg.AvatarPath)
+	return err
+}
+
+const setInvitedBy = `-- name: SetInvitedBy :exec
+UPDATE users SET invited_by = $2 WHERE id = $1
+`
+
+type SetInvitedByParams struct {
+	ID        string
+	InvitedBy *string
+}
+
+func (q *Queries) SetInvitedBy(ctx context.Context, arg SetInvitedByParams) error {
+	_, err := q.db.Exec(ctx, setInvitedBy, arg.ID, arg.InvitedBy)
+	return err
+}
+
+const setTheme = `-- name: SetTheme :exec
+UPDATE users SET theme = $2 WHERE id = $1
+`
+
+type SetThemeParams struct {
+	ID    string
+	Theme string
+}
+
+func (q *Queries) SetTheme(ctx context.Context, arg SetThemeParams) error {
+	_, err := q.db.Exec(ctx, setTheme, arg.ID, arg.Theme)
+	return err
+}
+
+const signInIdentity = `-- name: SignInIdentity :one
+WITH found AS (
+    SELECT i.user_id FROM identities i WHERE i.provider = $1::text AND i.subject = $2::text
+), linked AS (
+    SELECT i.user_id FROM identities i WHERE lower(i.email) = lower($3::text) LIMIT 1
+), added AS (
+    INSERT INTO identities (provider, subject, user_id, email)
+    SELECT $1::text, $2::text, COALESCE((SELECT user_id FROM linked), gen_random_uuid()), $3::text
+    WHERE NOT EXISTS (SELECT 1 FROM found)
+    ON CONFLICT (provider, subject) DO NOTHING
+    RETURNING identities.user_id
+)
+SELECT user_id FROM found UNION ALL SELECT user_id FROM added
+`
+
+type SignInIdentityParams struct {
+	Provider string
+	Subject  string
+	Email    *string
+}
+
+// Finds who an account signs in as. A new account joins the person with the same verified email, else gets a new id.
+func (q *Queries) SignInIdentity(ctx context.Context, arg SignInIdentityParams) (string, error) {
+	row := q.db.QueryRow(ctx, signInIdentity, arg.Provider, arg.Subject, arg.Email)
+	var user_id string
+	err := row.Scan(&user_id)
+	return user_id, err
+}
+
+const spendInvite = `-- name: SpendInvite :execrows
+UPDATE users SET invites_left = invites_left - 1
+WHERE id = $1 AND invites_left > 0 AND NOT probation
+`
+
+func (q *Queries) SpendInvite(ctx context.Context, id string) (int64, error) {
+	result, err := q.db.Exec(ctx, spendInvite, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const updateProfile = `-- name: UpdateProfile :one
+UPDATE users SET display_name = $2, bio = $3, color = $4, profile_updated_at = now() WHERE id = $1 RETURNING id, handle, display_name, bio, color, invited_by, trust, probation, invites_left, is_moderator, created_at, avatar_path, profile_updated_at, probation_ended_at, notifications_seen_at, notify_reactions, notify_follows, notify_new_tracks, theme, trust_week
+`
+
+type UpdateProfileParams struct {
+	ID          string
+	DisplayName string
+	Bio         string
+	Color       string
+}
+
+func (q *Queries) UpdateProfile(ctx context.Context, arg UpdateProfileParams) (User, error) {
+	row := q.db.QueryRow(ctx, updateProfile,
+		arg.ID,
+		arg.DisplayName,
+		arg.Bio,
+		arg.Color,
+	)
+	var i User
+	err := row.Scan(
+		&i.ID,
+		&i.Handle,
+		&i.DisplayName,
+		&i.Bio,
+		&i.Color,
+		&i.InvitedBy,
+		&i.Trust,
+		&i.Probation,
+		&i.InvitesLeft,
+		&i.IsModerator,
+		&i.CreatedAt,
+		&i.AvatarPath,
+		&i.ProfileUpdatedAt,
+		&i.ProbationEndedAt,
+		&i.NotificationsSeenAt,
+		&i.NotifyReactions,
+		&i.NotifyFollows,
+		&i.NotifyNewTracks,
+		&i.Theme,
+		&i.TrustWeek,
+	)
+	return i, err
+}
+
+const useInvite = `-- name: UseInvite :exec
+UPDATE invites SET used_by = $2, used_at = now() WHERE code = $1
+`
+
+type UseInviteParams struct {
+	Code   string
+	UsedBy *string
+}
+
+func (q *Queries) UseInvite(ctx context.Context, arg UseInviteParams) error {
+	_, err := q.db.Exec(ctx, useInvite, arg.Code, arg.UsedBy)
+	return err
+}
