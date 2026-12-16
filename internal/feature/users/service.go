@@ -74,7 +74,7 @@ func taken(h string) error {
 	return apperr.Invalid("handle", "@"+h+" is taken. Try @"+h+"_reads or @"+h+"_learns")
 }
 
-// SignIn returns the user id a GitHub, Google or Apple account signs in as, creating the link on first sign-in.
+// SignIn returns the user id a GitHub or Google account signs in as, creating the link on first sign-in.
 // email must be verified by the provider, or empty.
 func (s *Service) SignIn(ctx context.Context, provider, subject, email string) (string, error) {
 	p := SignInIdentityParams{Provider: provider, Subject: subject}

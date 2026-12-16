@@ -22,8 +22,6 @@ type Config struct {
 	GoogleClientID string
 	GoogleSecret   string
 	SessionSecret  string
-	MobileRedirect string // where browser sign-in started by the mobile app returns, e.g. kukijar://auth; empty turns it off
-	AppleBundleID  string // the iOS app's bundle ID, which Apple's identity tokens are issued for; empty turns Sign in with Apple off
 	CronSecret     string
 	OriginSecret   string
 	Version        string // commit being served; the deploy workflow sets APP_VERSION
@@ -41,8 +39,6 @@ func Load() (Config, error) {
 		BucketSecret:   os.Getenv("BUCKET_SECRET_ACCESS_KEY"),
 		BucketName:     os.Getenv("BUCKET_NAME"),
 		SessionSecret:  os.Getenv("SESSION_COOKIE_SECRET"),
-		MobileRedirect: os.Getenv("MOBILE_REDIRECT_URL"),
-		AppleBundleID:  os.Getenv("APPLE_BUNDLE_ID"),
 		GitHubClientID: os.Getenv("GITHUB_CLIENT_ID"),
 		GitHubSecret:   os.Getenv("GITHUB_CLIENT_SECRET"),
 		GoogleClientID: os.Getenv("GOOGLE_CLIENT_ID"),

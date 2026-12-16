@@ -2,7 +2,7 @@
 
 kukijar is a backend-only Go REST API on Postgres, with images in an S3-compatible bucket, deployed
 to Railway. People keep learning tracks and post short "kukis" to them; readers follow tracks, react
-and save. The JSON API under `/api/v1/` serves Next.js and mobile clients. Read [README.md](README.md) for setup.
+and save. The JSON API under `/api/v1/` serves Next.js. Read [README.md](README.md) for setup.
 
 These rules apply to every coding agent. They depend on no tool, plugin or editor.
 
@@ -74,7 +74,7 @@ The deployed database holds real users' kukis, tracks and accounts.
 
 ## The API
 
-Next.js and mobile clients share `/api/v1/`. Change handlers and `api/openapi.yaml` together.
+Next.js uses `/api/v1/`. Change handlers and `api/openapi.yaml` together.
 Keep production user data compatible; schema changes still need migrations (see above).
 
 ## Commands

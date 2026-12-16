@@ -69,8 +69,6 @@ func (c client) want(status int, method, path, token string, body any) map[strin
 
 func items(m map[string]any, key string) []any { l, _ := m[key].([]any); return l }
 
-// TestAPI walks the mobile app's main screens: sign-in, onboarding, a track and a kuki, following,
-// reacting and saving, notifications, invites and explore.
 // newAPI is the API on a fresh test database.
 func newAPI(t *testing.T) (client, *auth.Verifier, *pgxpool.Pool) {
 	pool := dbtest.Pool(t)

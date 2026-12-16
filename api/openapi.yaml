@@ -3,20 +3,18 @@ info:
   title: kukijar REST API
   version: 1.0.0
   description: |
-    JSON API for the separate Next.js frontend and mobile apps. Production services and database
+    JSON API for the separate Next.js frontend. Production services and database
     rules (probation, daily allowance, folding, invites) are preserved.
 
     **Signing in.** Send `Authorization: Bearer <token>` on every request. Cookies are ignored. Tokens
-    last 30 days; call `POST /api/v1/auth/refresh` on launch to get a fresh one. Signing out is dropping
+    last 30 days; call `POST /api/v1/auth/refresh` before expiry to get a fresh one. Signing out is dropping
     the token: tokens are not stored on the server.
 
     - **GitHub or Google**: make a PKCE pair (`verifier`, `challenge = base64url(sha256(verifier))`, no
       padding). Browsers navigate to `GET /auth/{github|google}?code_challenge=<challenge>` and return
-      to `FRONTEND_URL/auth/callback?code=<code>`. Mobile clients use `app_challenge` instead and
-      return to `MOBILE_REDIRECT_URL`. Cancellation/failure returns `?error=cancelled` / `?error=failed`. Trade the code and
+      to `FRONTEND_URL/auth/callback?code=<code>`.
+      Cancellation/failure returns `?error=cancelled` / `?error=failed`. Trade the code and
       the verifier at `POST /api/v1/auth/token` within two minutes.
-    - **Apple** (iOS): run Sign in with Apple with a nonce, then send the identity token, the raw nonce
-      and, on the first sign-in, the name Apple gave you to `POST /api/v1/auth/apple`.
 
     A new account has a token but no profile: `onboarded` is false and most endpoints answer `403`
     with code `onboarding_required` until `POST /api/v1/me` creates the profile.
@@ -75,11 +73,10 @@ paths:
     get:
       summary: Start browser OAuth with a client-generated S256 challenge
       security: []
-      description: Navigate here; do not fetch. Exactly one challenge is required. Return URLs are configured, never supplied by the caller.
+      description: Navigate here; do not fetch. The server uses a fixed frontend callback URL.
       parameters:
         - { name: provider, in: path, required: true, schema: { type: string, enum: [github, google] } }
-        - { name: code_challenge, in: query, schema: { type: string }, description: Next.js S256 challenge; returns to FRONTEND_URL/auth/callback }
-        - { name: app_challenge, in: query, schema: { type: string }, description: Mobile S256 challenge; returns to MOBILE_REDIRECT_URL }
+        - { name: code_challenge, in: query, required: true, schema: { type: string }, description: Next.js S256 challenge; returns to FRONTEND_URL/auth/callback }
       responses:
         "303": { description: Provider redirect with short-lived HttpOnly SameSite=Lax flow cookies, headers: { Location: { schema: { type: string, format: uri } } } }
         "404": { $ref: "#/components/responses/Error" }
@@ -95,7 +92,7 @@ paths:
         - { name: code, in: query, schema: { type: string } }
         - { name: error, in: query, schema: { type: string } }
       responses:
-        "303": { description: Frontend or mobile callback, headers: { Location: { schema: { type: string, format: uri } } } }
+        "303": { description: Frontend callback, headers: { Location: { schema: { type: string, format: uri } } } }
         "400": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
   /media/{path}:
@@ -146,35 +143,12 @@ paths:
               required: [code, code_verifier]
               additionalProperties: false
               properties:
-                code: { type: string, description: From the frontend or mobile callback redirect. Valid for two minutes. }
-                code_verifier: { type: string, description: The PKCE verifier behind the code_challenge or app_challenge sent at the start. }
+                code: { type: string, description: From the frontend callback redirect. Valid for two minutes. }
+                code_verifier: { type: string, description: The PKCE verifier behind the code_challenge sent at the start. }
       responses:
         "200": { $ref: "#/components/responses/Token" }
         "401": { $ref: "#/components/responses/Error" }
         "422": { $ref: "#/components/responses/Error" }
-
-  /api/v1/auth/apple:
-    post:
-      tags: [Auth]
-      summary: Sign in with Apple (iOS)
-      description: Answers 404 while the server has no APPLE_BUNDLE_ID.
-      security: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [identity_token, nonce]
-              additionalProperties: false
-              properties:
-                identity_token: { type: string, description: ASAuthorizationAppleIDCredential.identityToken as a string. }
-                nonce: { type: string, description: The raw nonce; the Apple request carried its SHA-256 (hex). }
-                name: { type: string, description: The full name Apple gives the app on the first sign-in only. Prefills onboarding. }
-      responses:
-        "200": { $ref: "#/components/responses/Token" }
-        "401": { $ref: "#/components/responses/Error" }
-        "404": { $ref: "#/components/responses/Error" }
 
   /api/v1/auth/refresh:
     post:
@@ -200,7 +174,7 @@ paths:
                   - { $ref: "#/components/schemas/Error" }
                   - type: object
                     properties:
-                      provider: { type: string, enum: [github, google, apple] }
+                      provider: { type: string, enum: [github, google] }
                       suggested_name: { type: string, description: From the provider; absent when it gave none. }
     post:
       tags: [Me]
@@ -1534,7 +1508,7 @@ components:
         token: { type: string }
         expires_at: { type: string, format: date-time }
         onboarded: { type: boolean, description: false until POST /api/v1/me creates the profile. }
-        provider: { type: string, enum: [github, google, apple] }
+        provider: { type: string, enum: [github, google] }
         suggested_name: { type: string, description: From the provider, to prefill onboarding. }
 
     Person:

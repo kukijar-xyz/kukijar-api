@@ -1,6 +1,6 @@
 # kukijar REST API
 
-Go REST backend for a separate Next.js frontend and mobile apps. It preserves kukijar's production
+Go REST backend for a separate Next.js frontend. It preserves kukijar's production
 services, PostgreSQL schema and all 30 migrations: accounts, probation, trust, tracks, kukis,
 roadmaps, book clubs, follows, reactions, saves, drafts, notifications, invites and image storage.
 There are no HTML pages, HTMX assets or template build steps.
@@ -40,8 +40,6 @@ the earlier local setup, update your local database URL from `.env.example`. The
 - `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`: set all
   four or none. Register `{APP_URL}/auth/github/callback` and `{APP_URL}/auth/google/callback` with
   the providers. Accounts continue to use the existing identities and verified-email linking.
-- `MOBILE_REDIRECT_URL`: optional mobile app callback, such as `kukijar://auth`.
-- `APPLE_BUNDLE_ID`: optional Sign in with Apple audience for the iOS app.
 - `DATABASE_URL`, `BUCKET_*`, `CRON_SECRET`, and OpenTelemetry settings retain their
   production meanings. See `.env.example`.
 

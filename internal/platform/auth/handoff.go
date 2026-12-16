@@ -8,7 +8,7 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 )
 
-// HandoffTTL is how long the mobile app has to trade a sign-in handoff code for a session token.
+// HandoffTTL is how long the frontend has to trade a sign-in handoff code for a session token.
 const HandoffTTL = 2 * time.Minute
 
 type handoffClaims struct {
@@ -16,8 +16,7 @@ type handoffClaims struct {
 	Challenge string `json:"chl"`
 }
 
-// IssueHandoff ends a browser sign-in started by the mobile app: a short-lived code that only the holder
-// of the PKCE verifier behind challenge can redeem, so an app that intercepts the redirect gets nothing.
+// IssueHandoff binds a short-lived sign-in code to the frontend PKCE challenge.
 func (v *Verifier) IssueHandoff(a Actor, challenge string) string {
 	now := time.Now()
 	c := handoffClaims{claims{a.Email, a.Name, a.Username, a.Provider, jwt.RegisteredClaims{
@@ -27,7 +26,7 @@ func (v *Verifier) IssueHandoff(a Actor, challenge string) string {
 	return s
 }
 
-// RedeemHandoff checks a handoff code against the app's PKCE verifier and returns who signed in.
+// RedeemHandoff checks a handoff code against the frontend's PKCE verifier and returns who signed in.
 func (v *Verifier) RedeemHandoff(code, verifier string) (*Actor, error) {
 	var c handoffClaims
 	_, err := jwt.ParseWithClaims(code, &c, func(*jwt.Token) (any, error) { return v.handoffKey(), nil },

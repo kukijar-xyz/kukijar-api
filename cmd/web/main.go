@@ -113,9 +113,6 @@ func run() error {
 		deps.Notifications = notifications.NewService(pool)
 		deps.Drafts = drafts.NewService(pool, deps.Users, deps.Posts)
 	}
-	if cfg.AppleBundleID != "" {
-		deps.Apple = auth.NewApple(cfg.AppleBundleID)
-	}
 	if cfg.SignInEnabled() && deps.Users != nil {
 		deps.Auth = auth.NewClient(cfg.GitHubClientID, cfg.GitHubSecret, cfg.GoogleClientID, cfg.GoogleSecret)
 	}

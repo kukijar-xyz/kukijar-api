@@ -1,5 +1,4 @@
-// Package auth signs people in with GitHub or Google (OAuth code flow with PKCE) or, in the iOS app, Apple,
-// and issues the app's own session tokens.
+// Package auth handles GitHub and Google OAuth with PKCE and issues session tokens.
 package auth
 
 import (

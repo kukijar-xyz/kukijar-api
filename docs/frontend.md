@@ -35,8 +35,7 @@ privacy/rules pages and rendering. The API contract is [../api/openapi.yaml](../
 For a Next.js server session, keep the API token server-side and use an HttpOnly frontend cookie.
 Protect state-changing frontend routes with the frontend's CSRF/origin checks. For direct browser
 calls, keep the token in memory and send Bearer explicitly; backend cookies are never API credentials.
-Do not put a session token in URLs. Mobile clients keep using `app_challenge` and
-`MOBILE_REDIRECT_URL`, or `POST /api/v1/auth/apple` for Apple sign-in.
+Do not put a session token in URLs.
 
 ## Requests, errors and media
 
