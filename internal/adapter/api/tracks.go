@@ -27,6 +27,7 @@ func (s *Server) trackRoutes(mux *http.ServeMux) {
 
 type Profile struct {
 	Person
+	Indexable bool           `json:"indexable"`
 	Bio       string         `json:"bio"`
 	InvitedBy *Person        `json:"invited_by"`
 	JoinedAt  time.Time      `json:"joined_at"`
@@ -78,6 +79,7 @@ func (s *Server) profile(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	out.Indexable = !u.Probation && len(rows) > 0
 	for _, t := range rows {
 		out.Tracks = append(out.Tracks, TrackSummary{TrackRef{t.ID, t.Slug, t.Title}, t.Description, t.Status, topics(t.Topics),
 			t.CreatedAt, t.LatestHtml, int(t.RecentPosts), activity(t.Weeks), t.Club})
@@ -129,6 +131,7 @@ func (s *Server) setFollows(w http.ResponseWriter, r *http.Request) {
 }
 
 type TrackPage struct {
+	Indexable bool        `json:"indexable"`
 	Track     TrackDetail `json:"track"`
 	Owner     Person      `json:"owner"`
 	IsOwner   bool        `json:"is_owner"`
@@ -171,7 +174,8 @@ func (s *Server) trackPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	me := userFrom(ctx)
-	out := TrackPage{Track: TrackDetail{TrackRef{t.ID, t.Slug, t.Title}, t.Description, t.Status, topics(t.Topics), t.CreatedAt},
+	out := TrackPage{Indexable: !owner.Probation,
+		Track: TrackDetail{TrackRef{t.ID, t.Slug, t.Title}, t.Description, t.Status, topics(t.Topics), t.CreatedAt},
 		Owner: s.person(owner.ID, owner.Handle, owner.DisplayName, owner.Color, owner.AvatarPath), IsOwner: me != nil && me.ID == owner.ID,
 		Page: Page[Card]{Items: s.trackCards(cards, TrackRef{t.ID, t.Slug, t.Title}), Next: next}}
 	if out.IsOwner {

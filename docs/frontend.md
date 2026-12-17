@@ -83,6 +83,12 @@ Use `Person.id` (user UUID) and `Read.id` (book club ULID) as stable keys. Profi
 URLs still use handles and slugs. Club requests and members retain `user_id` with the same
 value as their `id`.
 
+## Search indexing
+
+Profile, track and post GET responses always include a top-level `indexable` boolean, even
+when signed out. Set `robots.index` in Next.js metadata from this value. Use the track
+response for its roadmap too. A false value does not restrict access to the page.
+
 ## Feature mapping
 
 | Existing experience | REST endpoints |

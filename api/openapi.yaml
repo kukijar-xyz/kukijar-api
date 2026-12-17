@@ -714,7 +714,9 @@ paths:
                 allOf:
                   - { $ref: "#/components/schemas/CardPage" }
                   - type: object
+                    required: [indexable]
                     properties:
+                      indexable: { type: boolean, description: Whether search engines may index this track and its roadmap. }
                       track: { $ref: "#/components/schemas/TrackDetail" }
                       owner: { $ref: "#/components/schemas/Person" }
                       is_owner: { type: boolean }
@@ -1616,7 +1618,9 @@ components:
       allOf:
         - { $ref: "#/components/schemas/Person" }
         - type: object
+          required: [indexable]
           properties:
+            indexable: { type: boolean, description: Whether search engines may index this profile. }
             bio: { type: string }
             invited_by: { oneOf: [{ $ref: "#/components/schemas/Person" }, { type: "null" }] }
             joined_at: { type: string, format: date-time }
@@ -1679,7 +1683,9 @@ components:
 
     Thread:
       type: object
+      required: [indexable]
       properties:
+        indexable: { type: boolean, description: Whether search engines may index this post. }
         id: { type: string }
         title: { type: string, description: Empty when untitled. }
         author: { $ref: "#/components/schemas/Person" }

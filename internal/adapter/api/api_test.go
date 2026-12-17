@@ -265,3 +265,45 @@ func TestAPI(t *testing.T) {
 	c.want(200, "POST", "/api/v1/auth/refresh", amira, nil)
 	c.want(404, "GET", "/api/v1/nope", "", nil)
 }
+
+func TestPublicIndexability(t *testing.T) {
+	c, v, pool := newAPI(t)
+	token := c.person(v, 1, "amira")
+	check := func(path string, want bool) {
+		t.Helper()
+		got := c.want(200, "GET", path, "", nil)
+		if got["indexable"] != want {
+			t.Errorf("%s: indexable = %v, want %v", path, got["indexable"], want)
+		}
+		body, err := json.Marshal(got)
+		if err != nil || bytes.Contains(body, []byte(`"probation"`)) {
+			t.Fatalf("%s: unexpected public response: %s", path, body)
+		}
+	}
+	exec := func(query string) {
+		t.Helper()
+		if _, err := pool.Exec(t.Context(), query); err != nil {
+			t.Fatal(err)
+		}
+	}
+	profile := "/api/v1/users/amira"
+	exec("UPDATE users SET probation = false")
+	check(profile, false)
+	tr := c.want(201, "POST", "/api/v1/tracks", token, map[string]string{"title": "Coins"})
+	track := profile + "/tracks/" + tr["slug"].(string)
+	post := c.want(201, "POST", "/api/v1/posts", token, map[string]any{
+		"track_id": tr["id"],
+		"content":  posts.Content{V: 1, Chunks: []posts.ChunkContent{posts.NewChunk("c1", "Coins", nil)}},
+	})
+	thread := "/api/v1/posts/" + post["id"].(string)
+	for _, path := range []string{profile, track, thread} {
+		check(path, true)
+	}
+	exec("UPDATE users SET probation = true")
+	for _, path := range []string{profile, track, thread} {
+		check(path, false)
+	}
+	exec("UPDATE users SET probation = false")
+	exec("UPDATE posts SET folded = true")
+	check(thread, false)
+}
