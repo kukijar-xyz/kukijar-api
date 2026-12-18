@@ -1535,6 +1535,10 @@ components:
             unread: { type: boolean, description: The dot on the bell. Never a number. }
             standing: { $ref: "#/components/schemas/Standing" }
             notification_settings: { $ref: "#/components/schemas/NotificationSettings" }
+            tracks:
+              type: array
+              description: All of the person's tracks, active first.
+              items: { type: object, properties: { id: { type: string }, title: { type: string } } }
 
     Standing:
       type: object

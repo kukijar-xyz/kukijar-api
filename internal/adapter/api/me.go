@@ -29,13 +29,19 @@ func (s *Server) meRoutes(mux *http.ServeMux) {
 // Me is the signed-in person with "Your standing": only they ever see these fields.
 type Me struct {
 	Person
-	Theme       string   `json:"theme"` // light, dark or system
-	Bio         string   `json:"bio"`
-	InvitedBy   *Person  `json:"invited_by"`
-	Provider    string   `json:"provider"`
-	Unread      bool     `json:"unread"` // the dot on the bell
-	Standing    Standing `json:"standing"`
-	NotifyPrefs Prefs    `json:"notification_settings"`
+	Theme       string    `json:"theme"` // light, dark or system
+	Bio         string    `json:"bio"`
+	InvitedBy   *Person   `json:"invited_by"`
+	Provider    string    `json:"provider"`
+	Unread      bool      `json:"unread"` // the dot on the bell
+	Standing    Standing  `json:"standing"`
+	NotifyPrefs Prefs     `json:"notification_settings"`
+	Tracks      []MyTrack `json:"tracks"` // active first
+}
+
+type MyTrack struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
 }
 
 type Standing struct {
@@ -88,7 +94,7 @@ func (s *Server) writeMe(w http.ResponseWriter, r *http.Request, status int, u *
 	_, trust := users.TrustLevel(u.Trust)
 	m := Me{Person: s.person(u.ID, u.Handle, u.DisplayName, u.Color, u.AvatarPath), Theme: u.Theme, Bio: u.Bio, Provider: actor(r).Provider,
 		Standing:    Standing{Trust: trust, InvitesLeft: int(u.InvitesLeft)},
-		NotifyPrefs: Prefs{u.NotifyReactions, u.NotifyFollows, u.NotifyNewTracks}}
+		NotifyPrefs: Prefs{u.NotifyReactions, u.NotifyFollows, u.NotifyNewTracks}, Tracks: []MyTrack{}}
 	var err error
 	if u.InvitedBy != nil {
 		inv, err := s.Users.Get(ctx, *u.InvitedBy)
@@ -114,6 +120,14 @@ func (s *Server) writeMe(w http.ResponseWriter, r *http.Request, status int, u *
 	if m.Unread, err = s.Notifications.HasUnseen(ctx, u.ID); err != nil {
 		s.fail(w, r, err)
 		return
+	}
+	tracks, err := s.Tracks.ByOwner(ctx, u.ID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	for _, t := range tracks {
+		m.Tracks = append(m.Tracks, MyTrack{t.ID, t.Title})
 	}
 	writeJSON(w, status, m)
 }
