@@ -147,6 +147,9 @@ func TestAPI(t *testing.T) {
 
 	track := c.want(201, "POST", "/api/v1/tracks", amira, map[string]any{"title": "Reading Ottoman court records", "topics": []string{"History"}})
 	trackID := track["id"].(string)
+	if ts := items(c.want(200, "GET", "/api/v1/me", amira, nil), "tracks"); len(ts) != 1 || ts[0].(map[string]any)["id"] != trackID || ts[0].(map[string]any)["title"] != "Reading Ottoman court records" {
+		t.Fatalf("me tracks: %v", ts)
+	}
 	if len(items(track, "topics")) != 1 || track["slug"] != "reading-ottoman-court-records" {
 		t.Fatalf("track: %v", track)
 	}
