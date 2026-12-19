@@ -95,22 +95,6 @@ paths:
         "303": { description: Frontend callback, headers: { Location: { schema: { type: string, format: uri } } } }
         "400": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
-  /media/{path}:
-    get:
-      summary: Stream an image from the private bucket
-      description: Path can contain slashes. Unpublished pictures require their owner's Bearer token; cookies are ignored. Published images and avatars are public. Draft responses are private/no-cache; public images cache for one year. Range and conditional requests are supported.
-      security: [{}, { bearer: [] }]
-      parameters:
-        - { name: path, in: path, required: true, schema: { type: string } }
-      responses:
-        "200": { description: Image bytes, content: { "image/*": { schema: { type: string, format: binary } } } }
-        "206": { description: Partial image bytes }
-        "304": { description: Not modified }
-        "401": { $ref: "#/components/responses/Error" }
-        "404": { $ref: "#/components/responses/Error" }
-        "416": { description: Unsatisfiable byte range }
-        "502": { $ref: "#/components/responses/Error" }
-        "503": { $ref: "#/components/responses/Error" }
   /api/v1/users/{handle}/tracks/{slug}/rss.xml:
     get:
       summary: Track RSS with sanitized kuki content
@@ -1183,7 +1167,7 @@ paths:
       summary: Start a read and host it
       description: >-
         Check GET /api/v1/me/hosting first. The host becomes the first member, with a new track named track_name.
-        A missing cover takes Open Library's for the isbn, else the app draws one. Field errors use the names below,
+        With no cover_path, the read has no cover and the app draws one. Field errors use the names below,
         except pace_days, whose errors name the field "pace", and chapter titles, named "chapters[i]".
       requestBody:
         required: true
@@ -1234,31 +1218,6 @@ paths:
                     properties: { title: { type: string }, ends_on: { type: string, format: date } }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
-
-  /api/v1/books/{isbn}:
-    get:
-      tags: [Reads]
-      summary: What Open Library knows about an ISBN, to fill the Start a read form
-      description: Any field can be empty. 404 when Open Library doesn't know it; 502 when it doesn't answer.
-      parameters: [{ name: isbn, in: path, required: true, schema: { type: string } }]
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  isbn: { type: string }
-                  title: { type: string }
-                  authors: { type: string }
-                  chapters: { type: array, items: { type: string } }
-                  cover_url: { type: string, description: Open Library's, for the preview. }
-        "401": { $ref: "#/components/responses/Error" }
-        "403": { $ref: "#/components/responses/Error" }
-        "404": { $ref: "#/components/responses/Error" }
-        "422": { $ref: "#/components/responses/Error" }
-        "502": { $ref: "#/components/responses/Error" }
 
   /api/v1/reads/{slug}:
     get:

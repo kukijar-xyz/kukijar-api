@@ -7,9 +7,6 @@ SELECT count(*) FROM avatar_uploads WHERE user_id = $1 AND created_at > now() - 
 -- name: InsertAvatarUpload :exec
 INSERT INTO avatar_uploads (user_id) VALUES ($1);
 
--- name: ImageByPath :one
-SELECT owner_id, post_id FROM post_images WHERE storage_path = $1;
-
 -- name: StaleImages :many
 -- Pictures older than a week that no kuki and no live draft uses.
 SELECT pi.id, pi.storage_path FROM post_images pi

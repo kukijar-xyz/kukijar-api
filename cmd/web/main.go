@@ -101,10 +101,9 @@ func run() error {
 		if err != nil {
 			return fmt.Errorf("image storage: %w", err)
 		}
-		deps.Store = store
 		deps.Posts = posts.NewService(pool, deps.Users, markdown.New(storage.PublicPrefix))
 		deps.Media = media.NewService(pool, store, deps.Users)
-		deps.Clubs = clubs.NewService(pool, deps.Media)
+		deps.Clubs = clubs.NewService(pool)
 		deps.Follows = follows.NewService(pool)
 		deps.Feed = feed.NewService(pool)
 		deps.Reactions = reactions.NewService(pool, deps.Users)

@@ -1,14 +1,12 @@
 // Package media records the images kukijar-web stores in the bucket (kuki pictures, avatars, read covers)
-// and stores Open Library covers itself.
+// and deletes the ones no longer used.
 package media
 
 import (
 	"context"
 	"errors"
-	"io"
 	"strings"
 
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/oklog/ulid/v2"
 
@@ -18,13 +16,9 @@ import (
 	"github.com/orkhan-huseyn/kukijar/internal/platform/storage"
 )
 
-const (
-	MaxBytes  = 5 << 20
-	maxPixels = 40_000_000 // the largest kuki picture we accept
-)
+const maxPixels = 40_000_000 // the largest kuki picture we accept
 
 type Store interface {
-	Put(ctx context.Context, path, contentType string, body io.Reader) (string, error)
 	Delete(ctx context.Context, path string) error
 }
 
@@ -74,21 +68,6 @@ func CheckPath(field, prefix, path string) error {
 		return apperr.Invalid(field, "That image path isn’t valid. Upload the image again.")
 	}
 	return nil
-}
-
-// Private says whether a stored file is a picture not yet in a kuki, and if so, whether viewerID may see it:
-// until it's posted only its author can. Files that aren't post pictures (avatars) are public.
-func (s *Service) Private(ctx context.Context, path, viewerID string) (private, allowed bool, err error) {
-	row, err := s.q.ImageByPath(ctx, path)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return false, true, nil
-	} else if err != nil {
-		return false, false, err
-	}
-	if row.PostID != nil {
-		return false, true, nil
-	}
-	return true, viewerID != "" && viewerID == row.OwnerID, nil
 }
 
 // PruneImages deletes pictures older than a week that no kuki or live draft uses, file first.

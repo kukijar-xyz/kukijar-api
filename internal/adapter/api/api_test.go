@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -82,14 +81,13 @@ func newAPI(t *testing.T) (client, *auth.Verifier, *pgxpool.Pool) {
 		Posts: ps, Follows: follows.NewService(pool), Feed: feed.NewService(pool),
 		Reactions: reactions.NewService(pool, us), Saves: saves.NewService(pool, us), Discover: discover.NewService(pool),
 		Notifications: notifications.NewService(pool), Drafts: drafts.NewService(pool, us, ps),
-		Roadmaps: roadmaps.NewService(pool, markdown.NewStep()), Clubs: clubs.NewService(pool, nil), Media: media.NewService(pool, nopStore{}, us)})
+		Roadmaps: roadmaps.NewService(pool, markdown.NewStep()), Clubs: clubs.NewService(pool), Media: media.NewService(pool, nopStore{}, us)})
 	return client{t, h}, v, pool
 }
 
 type nopStore struct{}
 
-func (nopStore) Put(context.Context, string, string, io.Reader) (string, error) { return "", nil }
-func (nopStore) Delete(context.Context, string) error                           { return nil }
+func (nopStore) Delete(context.Context, string) error { return nil }
 
 // person signs a new person in and onboards them; n makes the user id unique.
 func (c client) person(v *auth.Verifier, n int, handle string) string {

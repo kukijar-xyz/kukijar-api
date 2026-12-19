@@ -33,7 +33,7 @@ type club struct {
 
 func newClub(t *testing.T) *club {
 	pool := dbtest.Pool(t)
-	k := &club{t: t, ctx: context.Background(), pool: pool, s: NewService(pool, nil)}
+	k := &club{t: t, ctx: context.Background(), pool: pool, s: NewService(pool)}
 	k.host = k.person()
 	k.exec("UPDATE users SET probation = false, trust = 1.0 WHERE id = $1", k.host.UserID)
 	c, err := k.s.Start(k.ctx, k.host, StartInput{Title: "Book", Question: "Why?", Chapters: []string{"One", "Two", "Three"},

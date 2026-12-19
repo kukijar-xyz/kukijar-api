@@ -1,13 +1,8 @@
 package media
 
 import (
-	"bytes"
 	"context"
 	"errors"
-	"image"
-	"image/color"
-	"image/png"
-	"io"
 	"testing"
 
 	"github.com/orkhan-huseyn/kukijar/internal/feature/users"
@@ -18,22 +13,9 @@ import (
 
 type fakeStore map[string][]byte
 
-func (f fakeStore) Put(_ context.Context, path, _ string, body io.Reader) (string, error) {
-	f[path], _ = io.ReadAll(body)
-	return "https://cdn/" + path, nil
-}
-
 func (f fakeStore) Delete(_ context.Context, path string) error {
 	delete(f, path)
 	return nil
-}
-
-func pngBytes(w, h int) []byte {
-	img := image.NewRGBA(image.Rect(0, 0, w, h))
-	img.Set(0, 0, color.RGBA{255, 0, 0, 255})
-	var buf bytes.Buffer
-	png.Encode(&buf, img)
-	return buf.Bytes()
 }
 
 func TestAddImage(t *testing.T) {
@@ -113,7 +95,7 @@ func TestSetAvatar(t *testing.T) {
 	}
 }
 
-func TestPrivateAndPrune(t *testing.T) {
+func TestPrune(t *testing.T) {
 	pool := dbtest.Pool(t)
 	ctx := context.Background()
 	us := users.NewService(pool)
@@ -127,15 +109,6 @@ func TestPrivateAndPrune(t *testing.T) {
 	img, err := s.AddImage(ctx, a, path, 2, 2)
 	if err != nil {
 		t.Fatal(err)
-	}
-	if private, ok, _ := s.Private(ctx, path, a.UserID); !private || !ok {
-		t.Fatalf("author can't see their unposted picture")
-	}
-	if _, ok, _ := s.Private(ctx, path, "00000000-0000-0000-0000-000000000002"); ok {
-		t.Fatalf("someone else sees an unposted picture")
-	}
-	if private, ok, _ := s.Private(ctx, "avatars/x.png", ""); private || !ok {
-		t.Fatalf("files that aren't post pictures stay public")
 	}
 
 	// A week old and in a live draft: kept. In no draft: deleted, file first.

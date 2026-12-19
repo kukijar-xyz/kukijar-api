@@ -32,6 +32,18 @@ func (c client) startRead(token string, fields map[string][]string) (int, map[st
 	return rec.Code, out
 }
 
+// TestReadWithoutCover: with no cover_path the read has no cover, also with an ISBN; the app draws one.
+func TestReadWithoutCover(t *testing.T) {
+	c, v, pool := newAPI(t)
+	cora := c.person(v, 1, "cora")
+	pool.Exec(t.Context(), "UPDATE users SET probation = false, trust = 1.0 WHERE handle = 'cora'")
+	st, rd := c.startRead(cora, map[string][]string{"title": {"Book"}, "isbn": {"9781098119065"}, "question": {"Why?"}, "chapters": {"One"},
+		"starts_on": {clubs.Today().Format("2006-01-02")}, "pace_days": {"7"}, "track_name": {"Reading"}})
+	if v, ok := rd["cover_url"]; st != 201 || !ok || v != nil {
+		t.Fatalf("start: %d %v", st, rd)
+	}
+}
+
 // TestReads runs a book club from the app: start, ask, approve, post on a chapter, edit chapters, leave and end.
 func TestReads(t *testing.T) {
 	c, v, pool := newAPI(t)
@@ -44,8 +56,6 @@ func TestReads(t *testing.T) {
 	if h := c.want(200, "GET", "/api/v1/me/hosting", amira, nil); h["may_host"] != true {
 		t.Fatalf("hosting: %v", h)
 	}
-	c.want(422, "GET", "/api/v1/books/123", amira, nil)
-
 	form := map[string][]string{"title": {"Book"}, "chapters": {"One", "Two", "Three"}, "starts_on": {clubs.Today().Format("2006-01-02")},
 		"pace_days": {"7"}, "track_name": {"Reading"}}
 	if st, out := c.startRead(amira, form); st != 422 || out["error"].(map[string]any)["field"] != "question" {

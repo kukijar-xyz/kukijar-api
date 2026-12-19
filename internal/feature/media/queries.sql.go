@@ -29,22 +29,6 @@ func (q *Queries) DeleteImage(ctx context.Context, id string) error {
 	return err
 }
 
-const imageByPath = `-- name: ImageByPath :one
-SELECT owner_id, post_id FROM post_images WHERE storage_path = $1
-`
-
-type ImageByPathRow struct {
-	OwnerID string
-	PostID  *string
-}
-
-func (q *Queries) ImageByPath(ctx context.Context, storagePath string) (ImageByPathRow, error) {
-	row := q.db.QueryRow(ctx, imageByPath, storagePath)
-	var i ImageByPathRow
-	err := row.Scan(&i.OwnerID, &i.PostID)
-	return i, err
-}
-
 const insertAvatarUpload = `-- name: InsertAvatarUpload :exec
 INSERT INTO avatar_uploads (user_id) VALUES ($1)
 `
