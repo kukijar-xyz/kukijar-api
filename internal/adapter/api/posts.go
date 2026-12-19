@@ -319,17 +319,21 @@ func (s *Server) save(on bool) http.HandlerFunc {
 	}
 }
 
-// uploadImage stores one multipart "image" field for a kuki; put the returned id in a picture attachment.
+// uploadImage records a kuki picture kukijar-web stored in the bucket; put the returned id in a picture attachment.
 func (s *Server) uploadImage(w http.ResponseWriter, r *http.Request) {
 	if s.me(w, r) == nil {
 		return
 	}
-	part, err := filePart(w, r, "image")
-	if err != nil {
+	var in struct {
+		Path   string `json:"path"`
+		Width  int    `json:"width"`
+		Height int    `json:"height"`
+	}
+	if err := decode(w, r, &in); err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	img, err := s.Media.Upload(r.Context(), actor(r), part)
+	img, err := s.Media.AddImage(r.Context(), actor(r), in.Path, in.Width, in.Height)
 	if err != nil {
 		s.fail(w, r, err)
 		return

@@ -2,11 +2,9 @@ package api
 
 import (
 	"errors"
-	"io"
 	"net/http"
 	"time"
 
-	"github.com/orkhan-huseyn/kukijar/internal/feature/media"
 	"github.com/orkhan-huseyn/kukijar/internal/feature/users"
 	"github.com/orkhan-huseyn/kukijar/internal/platform/apperr"
 )
@@ -191,22 +189,23 @@ func (s *Server) updateMe(w http.ResponseWriter, r *http.Request) {
 	s.writeMe(w, r, http.StatusOK, u)
 }
 
-// setAvatar takes one multipart "photo" field, streamed straight to the service.
+// setAvatar sets a photo kukijar-web stored in the bucket.
 func (s *Server) setAvatar(w http.ResponseWriter, r *http.Request) {
 	if s.me(w, r) == nil {
 		return
 	}
-	part, err := filePart(w, r, "photo")
-	if err != nil {
+	var in struct {
+		Path string `json:"path"`
+	}
+	if err := decode(w, r, &in); err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	path, err := s.Media.Avatar(r.Context(), actor(r), part)
-	if err != nil {
+	if err := s.Media.SetAvatar(r.Context(), actor(r), in.Path); err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]*string{"photo_url": s.mediaURL(&path)})
+	writeJSON(w, http.StatusOK, map[string]*string{"photo_url": s.mediaURL(&in.Path)})
 }
 
 func (s *Server) removeAvatar(w http.ResponseWriter, r *http.Request) {
@@ -218,28 +217,6 @@ func (s *Server) removeAvatar(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
-}
-
-// filePart finds the named field in a multipart upload of at most 5 MB.
-func filePart(w http.ResponseWriter, r *http.Request, name string) (io.Reader, error) {
-	r.Body = http.MaxBytesReader(w, r.Body, media.MaxBytes+64<<10)
-	mr, err := r.MultipartReader()
-	if err != nil {
-		return nil, apperr.Invalid(name, "Send the image as a multipart/form-data upload")
-	}
-	for {
-		part, err := mr.NextPart()
-		var tooBig *http.MaxBytesError
-		if errors.As(err, &tooBig) {
-			return nil, err
-		}
-		if err != nil {
-			return nil, apperr.Invalid(name, "No "+name+" field in the upload")
-		}
-		if part.FormName() == name {
-			return part, nil
-		}
-	}
 }
 
 func (s *Server) saved(w http.ResponseWriter, r *http.Request) {

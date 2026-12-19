@@ -1,30 +1,26 @@
-// Package media accepts post images: it checks them, strips metadata and stores them in the image bucket.
+// Package media records the images kukijar-web stores in the bucket (kuki pictures, avatars, read covers)
+// and stores Open Library covers itself.
 package media
 
 import (
-	"bytes"
 	"context"
 	"errors"
-	"image"
-	"image/gif"
-	"image/jpeg"
-	"image/png"
 	"io"
-	"net/http"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/oklog/ulid/v2"
-	"golang.org/x/image/webp"
 
 	"github.com/orkhan-huseyn/kukijar/internal/feature/users"
 	"github.com/orkhan-huseyn/kukijar/internal/platform/apperr"
 	"github.com/orkhan-huseyn/kukijar/internal/platform/auth"
+	"github.com/orkhan-huseyn/kukijar/internal/platform/storage"
 )
 
 const (
 	MaxBytes  = 5 << 20
-	maxPixels = 40_000_000 // refuse decompression bombs before decoding
+	maxPixels = 40_000_000 // the largest kuki picture we accept
 )
 
 type Store interface {
@@ -49,58 +45,35 @@ type Image struct {
 	Height int    `json:"height"`
 }
 
-var exts = map[string]string{"image/jpeg": "jpg", "image/png": "png", "image/gif": "gif", "image/webp": "webp"}
-
-// Upload stores an image for a post. The type is sniffed from the bytes, never trusted from the client.
-// JPEG and PNG are re-encoded, which drops EXIF data such as GPS location.
-func (s *Service) Upload(ctx context.Context, actor *auth.Actor, r io.Reader) (*Image, error) {
+// AddImage records a kuki picture that kukijar-web already cleaned and stored at path, under the actor's folder.
+func (s *Service) AddImage(ctx context.Context, actor *auth.Actor, path string, width, height int) (*Image, error) {
 	if actor == nil {
 		return nil, apperr.ErrForbidden
 	}
-	_, err := s.users.Get(ctx, actor.UserID)
-	if errors.Is(err, apperr.ErrNotFound) {
+	if _, err := s.users.Get(ctx, actor.UserID); errors.Is(err, apperr.ErrNotFound) {
 		return nil, apperr.ErrForbidden
 	} else if err != nil {
 		return nil, err
 	}
-
-	data, err := io.ReadAll(io.LimitReader(r, MaxBytes+1))
-	if err != nil {
+	if err := CheckPath("path", actor.UserID+"/", path); err != nil {
 		return nil, err
 	}
-	if len(data) > MaxBytes {
-		return nil, apperr.Invalid("image", "Images can be up to 5 MB")
+	if width <= 0 || height <= 0 || width*height > maxPixels {
+		return nil, apperr.Invalid("width", "Give the image’s real width and height")
 	}
-	ct := http.DetectContentType(data)
-	ext, ok := exts[ct]
-	if !ok {
-		return nil, apperr.Invalid("image", "Use a JPEG, PNG, GIF or WebP image")
-	}
-	var cfg image.Config
-	if ct == "image/webp" {
-		cfg, err = webp.DecodeConfig(bytes.NewReader(data))
-	} else {
-		cfg, _, err = image.DecodeConfig(bytes.NewReader(data))
-	}
-	if err != nil || cfg.Width == 0 || cfg.Height == 0 {
-		return nil, apperr.Invalid("image", "That image file looks damaged")
-	}
-	if cfg.Width*cfg.Height > maxPixels {
-		return nil, apperr.Invalid("image", "That image is too large; try a smaller one")
-	}
-	if data, err = clean(ct, data); err != nil {
-		return nil, apperr.Invalid("image", "That image file looks damaged")
-	}
-
 	id := ulid.Make().String()
-	path := actor.UserID + "/" + id + "." + ext
-	url, err := s.store.Put(ctx, path, ct, bytes.NewReader(data))
-	if err != nil {
-		return nil, err
+	err := s.q.InsertImage(ctx, InsertImageParams{ID: id, OwnerID: actor.UserID, StoragePath: path,
+		Width: int32(width), Height: int32(height)})
+	return &Image{ID: id, URL: storage.PublicPrefix + path, Width: width, Height: height}, err
+}
+
+// CheckPath refuses a bucket path from kukijar-web that is not inside prefix, the actor's own folder.
+// ".." is refused too, so a path can't reach another folder that we later delete from.
+func CheckPath(field, prefix, path string) error {
+	if !strings.HasPrefix(path, prefix) || len(path) == len(prefix) || strings.Contains(path, "..") {
+		return apperr.Invalid(field, "That image path isn’t valid. Upload the image again.")
 	}
-	err = s.q.InsertImage(ctx, InsertImageParams{ID: id, OwnerID: actor.UserID, StoragePath: path,
-		Width: int32(cfg.Width), Height: int32(cfg.Height)})
-	return &Image{ID: id, URL: url, Width: cfg.Width, Height: cfg.Height}, err
+	return nil
 }
 
 // Private says whether a stored file is a picture not yet in a kuki, and if so, whether viewerID may see it:
@@ -135,30 +108,4 @@ func (s *Service) PruneImages(ctx context.Context) (int, error) {
 		n++
 	}
 	return n, nil
-}
-
-// clean re-encodes JPEG and PNG so no metadata survives. GIF has no EXIF; WebP is stored as is.
-func clean(ct string, data []byte) ([]byte, error) {
-	var buf bytes.Buffer
-	switch ct {
-	case "image/jpeg":
-		img, err := jpeg.Decode(bytes.NewReader(data))
-		if err != nil {
-			return nil, err
-		}
-		err = jpeg.Encode(&buf, img, &jpeg.Options{Quality: 88})
-		return buf.Bytes(), err
-	case "image/png":
-		img, err := png.Decode(bytes.NewReader(data))
-		if err != nil {
-			return nil, err
-		}
-		err = png.Encode(&buf, img)
-		return buf.Bytes(), err
-	case "image/gif":
-		_, err := gif.DecodeConfig(bytes.NewReader(data))
-		return data, err
-	}
-	// shortcut: WebP can carry EXIF chunks; strip them if people upload phone photos as WebP.
-	return data, nil
 }

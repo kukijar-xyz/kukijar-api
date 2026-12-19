@@ -52,8 +52,13 @@ func TestReads(t *testing.T) {
 		t.Fatalf("no question: %d %v", st, out)
 	}
 	form["question"] = []string{"Why read it?"}
+	form["cover_path"] = []string{"covers/00000000-0000-0000-0000-000000000002/c.jpg"}
+	if st, out := c.startRead(amira, form); st != 422 || out["error"].(map[string]any)["field"] != "cover_path" {
+		t.Fatalf("someone else's cover: %d %v", st, out)
+	}
+	form["cover_path"] = []string{"covers/00000000-0000-0000-0000-000000000001/c.jpg"}
 	st, rd := c.startRead(amira, form)
-	if st != 201 || rd["state"] != "host" || rd["chapters"] != 3.0 || rd["current"] != 1.0 || rd["track"] == nil {
+	if st != 201 || rd["cover_url"] != "https://kuki.test/media/covers/00000000-0000-0000-0000-000000000001/c.jpg" || rd["state"] != "host" || rd["chapters"] != 3.0 || rd["current"] != 1.0 || rd["track"] == nil {
 		t.Fatalf("start: %d %v", st, rd)
 	}
 	slug := rd["slug"].(string)

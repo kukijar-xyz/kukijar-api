@@ -18,6 +18,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/oklog/ulid/v2"
 
+	"github.com/orkhan-huseyn/kukijar/internal/feature/media"
 	"github.com/orkhan-huseyn/kukijar/internal/feature/tracks"
 	"github.com/orkhan-huseyn/kukijar/internal/feature/users"
 	"github.com/orkhan-huseyn/kukijar/internal/platform/apperr"
@@ -49,7 +50,7 @@ type Service struct {
 	lib    library
 }
 
-// Covers stores a book cover picture and returns its path; media.Service does it.
+// Covers stores Open Library's cover picture and returns its path; media.Service does it.
 type Covers interface {
 	Cover(ctx context.Context, actor *auth.Actor, r io.Reader) (string, error)
 }
@@ -62,7 +63,7 @@ type StartInput struct {
 	Title     string
 	Authors   string
 	ISBN      string
-	Cover     io.Reader // an uploaded picture; nil takes Open Library's cover for the ISBN
+	CoverPath string // a cover kukijar-web stored under covers/{userID}/; empty takes Open Library's cover for the ISBN
 	Question  string
 	Chapters  []string // titles in order; blank rows are dropped
 	StartsOn  time.Time
@@ -79,6 +80,11 @@ func (s *Service) Start(ctx context.Context, actor *auth.Actor, in StartInput) (
 	in, err := cleanStart(in, Today())
 	if err != nil {
 		return nil, err
+	}
+	if in.CoverPath != "" {
+		if err := media.CheckPath("cover_path", "covers/"+actor.UserID+"/", in.CoverPath); err != nil {
+			return nil, err
+		}
 	}
 	var c Club
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
@@ -114,13 +120,12 @@ func (s *Service) Start(ctx context.Context, actor *auth.Actor, in StartInput) (
 	return &c, nil
 }
 
-// storeCover keeps the uploaded cover, else Open Library's. A missing or bad Open Library cover is
+// storeCover keeps the given cover, else stores Open Library's. A missing or bad Open Library cover is
 // no error: the page draws one from the title.
-// shortcut: a stored cover stays in the bucket if the transaction then fails; prune covers no club uses if that matters.
+// shortcut: an Open Library cover stays in the bucket if the transaction then fails; prune covers no club uses if that matters.
 func (s *Service) storeCover(ctx context.Context, actor *auth.Actor, in StartInput) (*string, error) {
-	if in.Cover != nil {
-		path, err := s.covers.Cover(ctx, actor, in.Cover)
-		return &path, err
+	if in.CoverPath != "" {
+		return &in.CoverPath, nil
 	}
 	if in.ISBN == "" {
 		return nil, nil

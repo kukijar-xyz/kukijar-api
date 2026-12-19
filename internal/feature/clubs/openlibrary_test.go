@@ -99,9 +99,6 @@ type fakeCovers struct{ got []byte }
 
 func (f *fakeCovers) Cover(_ context.Context, _ *auth.Actor, r io.Reader) (string, error) {
 	f.got, _ = io.ReadAll(r)
-	if string(f.got) == "bad" {
-		return "", apperr.Invalid("cover", "That image file looks damaged")
-	}
 	return "covers/x.jpg", nil
 }
 
@@ -109,35 +106,38 @@ func TestStartCover(t *testing.T) {
 	k := newClub(t)
 	covers := &fakeCovers{}
 	k.s.covers, k.s.lib = covers, fakeLibrary(t)
-	start := func(isbn string, upload io.Reader) (*Club, error) {
+	start := func(isbn string, coverPath string) (*Club, error) {
 		host := k.person()
+		coverPath = strings.ReplaceAll(coverPath, "{me}", host.UserID)
 		k.exec("UPDATE users SET probation = false, trust = 1.0 WHERE id = $1", host.UserID)
 		covers.got = nil
-		return k.s.Start(k.ctx, host, StartInput{Title: "Book", ISBN: isbn, Cover: upload, Question: "Why?", Chapters: []string{"One"},
+		return k.s.Start(k.ctx, host, StartInput{Title: "Book", ISBN: isbn, CoverPath: coverPath, Question: "Why?", Chapters: []string{"One"},
 			StartsOn: Today(), PaceDays: 7, TrackName: "Reading"})
 	}
 
 	// Open Library's cover is stored when there is no upload.
-	c, err := start("978-1-0981-1906-5", nil)
+	c, err := start("978-1-0981-1906-5", "")
 	if err != nil || *c.Isbn != "9781098119065" || *c.CoverPath != "covers/x.jpg" || len(covers.got) == 0 {
 		t.Fatalf("open library cover: %+v %v", c, err)
 	}
-	// An upload wins over Open Library.
-	if c, err = start("9781098119065", strings.NewReader("mine")); err != nil || string(covers.got) != "mine" || *c.CoverPath != "covers/x.jpg" {
-		t.Fatalf("upload: %v %q", err, covers.got)
+	// A stored cover wins over Open Library.
+	if c, err = start("9781098119065", "covers/{me}/mine.jpg"); err != nil || covers.got != nil || *c.CoverPath != "covers/"+*c.HostID+"/mine.jpg" {
+		t.Fatalf("stored cover: %+v %v", c, err)
 	}
 	// No cover anywhere is fine: the page draws one.
-	if c, err = start("0262033844", nil); err != nil || c.CoverPath != nil || covers.got != nil {
+	if c, err = start("0262033844", ""); err != nil || c.CoverPath != nil || covers.got != nil {
 		t.Fatalf("no cover: %+v %v", c, err)
 	}
-	if c, err = start("", nil); err != nil || c.CoverPath != nil || c.Isbn != nil {
+	if c, err = start("", ""); err != nil || c.CoverPath != nil || c.Isbn != nil {
 		t.Fatalf("no ISBN: %+v %v", c, err)
 	}
-	// A bad upload stops the start; a bad ISBN is a field error.
-	if _, err = start("", strings.NewReader("bad")); apperr.Fields(err)["cover"] == "" {
-		t.Fatalf("bad upload: %v", err)
+	// A cover outside the host's folder stops the start; a bad ISBN is a field error.
+	for _, path := range []string{"covers/00000000-0000-0000-0000-000000000999/x.jpg", "uploads/{me}/x.jpg", "covers/{me}/../x.jpg", "covers/x.jpg"} {
+		if _, err = start("", path); apperr.Fields(err)["cover_path"] == "" {
+			t.Fatalf("cover %q: %v", path, err)
+		}
 	}
-	if _, err = start("12-34", nil); apperr.Fields(err)["isbn"] == "" {
+	if _, err = start("12-34", ""); apperr.Fields(err)["isbn"] == "" {
 		t.Fatalf("bad ISBN: %v", err)
 	}
 }
