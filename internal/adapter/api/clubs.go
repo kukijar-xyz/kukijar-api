@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/orkhan-huseyn/kukijar/internal/feature/clubs"
-	"github.com/orkhan-huseyn/kukijar/internal/feature/media"
 	"github.com/orkhan-huseyn/kukijar/internal/feature/posts"
 	"github.com/orkhan-huseyn/kukijar/internal/platform/apperr"
 	"github.com/orkhan-huseyn/kukijar/internal/platform/auth"
@@ -220,13 +219,13 @@ func (s *Server) chapter(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
-// startRead opens a read hosted by the viewer, who becomes its first member. It is multipart, for the cover.
+// startRead opens a read hosted by the viewer, who becomes its first member. It is a multipart form.
 func (s *Server) startRead(w http.ResponseWriter, r *http.Request) {
 	if s.me(w, r) == nil {
 		return
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, media.MaxBytes+64<<10)
-	if err := r.ParseMultipartForm(media.MaxBytes + 64<<10); err != nil {
+	r.Body = http.MaxBytesReader(w, r.Body, maxJSON)
+	if err := r.ParseMultipartForm(maxJSON); err != nil {
 		var tooBig *http.MaxBytesError
 		if errors.As(err, &tooBig) {
 			s.fail(w, r, err)
@@ -243,7 +242,7 @@ func (s *Server) startRead(w http.ResponseWriter, r *http.Request) {
 		return ""
 	}
 	in := clubs.StartInput{Title: get("title"), Authors: get("authors"), ISBN: get("isbn"), Question: get("question"),
-		Chapters: f["chapters"], Topics: f["topics"], TrackName: get("track_name")}
+		Chapters: f["chapters"], Topics: f["topics"], TrackName: get("track_name"), CoverPath: get("cover_path")}
 	in.PaceDays, _ = strconv.Atoi(get("pace_days"))
 	if get("starts_on") != "" {
 		var err error
@@ -251,10 +250,6 @@ func (s *Server) startRead(w http.ResponseWriter, r *http.Request) {
 			s.fail(w, r, apperr.Invalid("starts_on", "Give the start day as YYYY-MM-DD"))
 			return
 		}
-	}
-	if file, _, err := r.FormFile("cover"); err == nil {
-		defer file.Close()
-		in.Cover = file
 	}
 	c, err := s.Clubs.Start(r.Context(), actor(r), in)
 	if err != nil {

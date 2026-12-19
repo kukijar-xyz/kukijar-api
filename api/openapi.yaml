@@ -221,16 +221,17 @@ paths:
   /api/v1/me/avatar:
     put:
       tags: [Me]
-      summary: Upload a profile picture
+      summary: Set the profile picture
+      description: "kukijar-web stores the cropped photo in the bucket first. At most 10 changes a day; more gives 422 on field photo. The old photo is deleted."
       requestBody:
         required: true
         content:
-          multipart/form-data:
+          application/json:
             schema:
               type: object
-              required: [photo]
+              required: [path]
               properties:
-                photo: { type: string, format: binary, description: "JPEG, PNG, GIF or WebP, up to 5 MB." }
+                path: { type: string, description: "Bucket path of the stored photo. Must start with avatars/{userID}/, else 422 on field path." }
       responses:
         "200":
           description: OK
@@ -520,16 +521,19 @@ paths:
   /api/v1/images:
     post:
       tags: [Kukis]
-      summary: Upload an image for a kuki
-      description: "Put the returned id in a picture attachment's image_id. JPEG and PNG are re-encoded, which drops EXIF data."
+      summary: Add an image for a kuki
+      description: "kukijar-web stores the cleaned image in the bucket first. Put the returned id in a picture attachment's image_id."
       requestBody:
         required: true
         content:
-          multipart/form-data:
+          application/json:
             schema:
               type: object
-              required: [image]
-              properties: { image: { type: string, format: binary, description: "JPEG, PNG, GIF or WebP, up to 5 MB." } }
+              required: [path, width, height]
+              properties:
+                path: { type: string, description: "Bucket path of the stored image. Must start with {userID}/, else 422 on field path." }
+                width: { type: integer, minimum: 1, description: "Pixels. Width × height is at most 40 million, else 422 on field width." }
+                height: { type: integer, minimum: 1 }
       responses:
         "201":
           description: Stored
@@ -1198,7 +1202,7 @@ paths:
                 pace_days: { type: integer, enum: [7, 14], description: A new chapter opens every 7 or 14 days. }
                 topics: { type: array, maxItems: 3, items: { type: string }, description: One form field each. They go on the host's track. }
                 track_name: { type: string, maxLength: 80, description: The host's own track. }
-                cover: { type: string, format: binary, description: "Optional. JPEG, PNG, GIF or WebP, up to 5 MB." }
+                cover_path: { type: string, description: "Optional. Bucket path of a cover kukijar-web stored. Must start with covers/{userID}/, else 422 on field cover_path." }
       responses:
         "201": { description: Started, content: { application/json: { schema: { $ref: "#/components/schemas/ReadPage" } } } }
         "401": { $ref: "#/components/responses/Error" }
