@@ -7,8 +7,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
-	"log/slog"
 	"slices"
 	"strings"
 	"time"
@@ -44,26 +42,19 @@ var (
 )
 
 type Service struct {
-	pool   *pgxpool.Pool
-	q      *Queries
-	covers Covers
-	lib    library
+	pool *pgxpool.Pool
+	q    *Queries
 }
 
-// Covers stores Open Library's cover picture and returns its path; media.Service does it.
-type Covers interface {
-	Cover(ctx context.Context, actor *auth.Actor, r io.Reader) (string, error)
-}
-
-func NewService(pool *pgxpool.Pool, covers Covers) *Service {
-	return &Service{pool: pool, q: New(pool), covers: covers, lib: openLibrary}
+func NewService(pool *pgxpool.Pool) *Service {
+	return &Service{pool: pool, q: New(pool)}
 }
 
 type StartInput struct {
 	Title     string
 	Authors   string
 	ISBN      string
-	CoverPath string // a cover kukijar-web stored under covers/{userID}/; empty takes Open Library's cover for the ISBN
+	CoverPath string // a cover kukijar-web stored under covers/{userID}/; empty: the page draws one
 	Question  string
 	Chapters  []string // titles in order; blank rows are dropped
 	StartsOn  time.Time
@@ -97,12 +88,8 @@ func (s *Service) Start(ctx context.Context, actor *auth.Actor, in StartInput) (
 		if err != nil {
 			return err
 		}
-		cover, err := s.storeCover(ctx, actor, in)
-		if err != nil {
-			return err
-		}
 		c, err = q.InsertClub(ctx, InsertClubParams{ID: ulid.Make().String(), Slug: slug, HostID: &actor.UserID,
-			Title: in.Title, Authors: in.Authors, Isbn: in.isbn(), CoverPath: cover, Question: in.Question, StartsOn: in.StartsOn,
+			Title: in.Title, Authors: in.Authors, Isbn: in.isbn(), CoverPath: in.coverPath(), Question: in.Question, StartsOn: in.StartsOn,
 			PaceDays: int32(in.PaceDays), Cap: int32(capacity)})
 		if err != nil {
 			return err
@@ -120,32 +107,11 @@ func (s *Service) Start(ctx context.Context, actor *auth.Actor, in StartInput) (
 	return &c, nil
 }
 
-// storeCover keeps the given cover, else stores Open Library's. A missing or bad Open Library cover is
-// no error: the page draws one from the title.
-// shortcut: an Open Library cover stays in the bucket if the transaction then fails; prune covers no club uses if that matters.
-func (s *Service) storeCover(ctx context.Context, actor *auth.Actor, in StartInput) (*string, error) {
-	if in.CoverPath != "" {
-		return &in.CoverPath, nil
+func (in StartInput) coverPath() *string {
+	if in.CoverPath == "" {
+		return nil
 	}
-	if in.ISBN == "" {
-		return nil, nil
-	}
-	lctx, cancel := context.WithTimeout(ctx, libraryTimeout)
-	defer cancel()
-	body, err := s.lib.cover(lctx, in.ISBN)
-	if err != nil {
-		if !errors.Is(err, apperr.ErrNotFound) {
-			slog.Warn("open library cover", "err", err, "isbn", in.ISBN)
-		}
-		return nil, nil
-	}
-	defer body.Close()
-	path, err := s.covers.Cover(lctx, actor, body)
-	if err != nil {
-		slog.Warn("open library cover", "err", err, "isbn", in.ISBN)
-		return nil, nil
-	}
-	return &path, nil
+	return &in.CoverPath
 }
 
 func (in StartInput) isbn() *string {

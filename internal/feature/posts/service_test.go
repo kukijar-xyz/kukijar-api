@@ -408,7 +408,7 @@ func TestClubChapters(t *testing.T) {
 		t.Fatal(err)
 	}
 	pool.Exec(ctx, "UPDATE users SET probation = false")
-	c, err := clubs.NewService(pool, nil).Start(ctx, a, clubs.StartInput{Title: "Book", Question: "Why?",
+	c, err := clubs.NewService(pool).Start(ctx, a, clubs.StartInput{Title: "Book", Question: "Why?",
 		Chapters: []string{"One", "Two"}, StartsOn: clubs.Today(), PaceDays: 7, TrackName: "Reading"})
 	if err != nil {
 		t.Fatal(err)

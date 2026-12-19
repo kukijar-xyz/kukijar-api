@@ -30,7 +30,6 @@ func NewRouter(d Deps) http.Handler {
 			{Name: "open chapters", Run: d.Clubs.OpenToday},
 		}
 		mux.Handle("/api/", New(d))
-		mux.Handle("GET /media/{path...}", s.authenticate(http.HandlerFunc(s.mediaFile)))
 	} else {
 		mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, 503, "unavailable", "Database is not configured.", "")

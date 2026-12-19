@@ -31,7 +31,6 @@ import (
 	"github.com/orkhan-huseyn/kukijar/internal/platform/auth"
 	"github.com/orkhan-huseyn/kukijar/internal/platform/config"
 	applog "github.com/orkhan-huseyn/kukijar/internal/platform/log"
-	"github.com/orkhan-huseyn/kukijar/internal/platform/storage"
 )
 
 // Deps are wired in main; services are absent only when no database is configured.
@@ -39,7 +38,6 @@ type Deps struct {
 	RequestLog    *slog.Logger
 	Pool          *pgxpool.Pool
 	Auth          *auth.Client
-	Store         *storage.Client
 	Trust         *trust.Service
 	Cfg           config.Config
 	Verifier      *auth.Verifier

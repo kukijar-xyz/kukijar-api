@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/orkhan-huseyn/kukijar/internal/feature/clubs"
@@ -28,7 +27,6 @@ func (s *Server) clubRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/reads/{slug}/leave", s.readDo(s.Clubs.Leave))
 	mux.HandleFunc("POST /api/v1/reads/{slug}/end", s.readDo(s.Clubs.End))
 	mux.HandleFunc("GET /api/v1/me/hosting", s.mayHost)
-	mux.HandleFunc("GET /api/v1/books/{isbn}", s.book)
 }
 
 const dateOnly = "2006-01-02"
@@ -292,24 +290,6 @@ func (s *Server) mayHost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, out)
-}
-
-// book is what Open Library knows about an ISBN, to fill the Start a read form.
-func (s *Server) book(w http.ResponseWriter, r *http.Request) {
-	if s.me(w, r) == nil {
-		return
-	}
-	b, err := s.Clubs.Lookup(r.Context(), r.PathValue("isbn"))
-	if err != nil {
-		if !errors.Is(err, apperr.ErrNotFound) && apperr.Fields(err) == nil {
-			writeErr(w, http.StatusBadGateway, "unavailable", "Open Library didn't answer. Fill in the book, or try again later.", "")
-			return
-		}
-		s.fail(w, r, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"isbn": b.ISBN, "title": b.Title, "authors": strings.Join(b.Authors, ", "),
-		"chapters": append([]string{}, b.Chapters...), "cover_url": b.CoverURL})
 }
 
 func (s *Server) askToJoin(w http.ResponseWriter, r *http.Request) {
