@@ -36,7 +36,6 @@ type User struct {
 	IsModerator         bool
 	CreatedAt           time.Time
 	AvatarPath          *string
-	ProfileUpdatedAt    time.Time
 	ProbationEndedAt    *time.Time
 	NotificationsSeenAt time.Time
 	NotifyReactions     bool

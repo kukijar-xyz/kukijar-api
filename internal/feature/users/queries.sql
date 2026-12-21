@@ -49,13 +49,13 @@ SELECT * FROM invites WHERE code = $1 FOR UPDATE;
 UPDATE invites SET used_by = $2, used_at = now() WHERE code = $1;
 
 -- name: UpdateProfile :one
-UPDATE users SET display_name = $2, bio = $3, color = $4, profile_updated_at = now() WHERE id = $1 RETURNING *;
+UPDATE users SET display_name = $2, bio = $3, color = $4 WHERE id = $1 RETURNING *;
 
 -- name: SetTheme :exec
 UPDATE users SET theme = $2 WHERE id = $1;
 
 -- name: SetAvatar :exec
-UPDATE users SET avatar_path = $2, profile_updated_at = now() WHERE id = $1;
+UPDATE users SET avatar_path = $2 WHERE id = $1;
 
 -- name: ProbationProgress :one
 -- The four checks for leaving probation, plus the slow route. Members who value a post: a good reaction or a save
