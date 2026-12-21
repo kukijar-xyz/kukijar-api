@@ -1,7 +1,7 @@
 # Name and logo
 
 The AGPL-3.0 license covers kukijar's code. It does not cover the name "kukijar", the kukijar logo
-(the jar with a bitten cookie), or other brand assets such as the share cards in `static/img/`.
+(the jar with a bitten cookie), or other brand assets.
 They belong to Orkhan Huseynli, and you may not use them except as this page allows.
 
 **Allowed without asking:**

@@ -35,7 +35,7 @@ func (q *Queries) ChapterCount(ctx context.Context, clubID string) (int32, error
 }
 
 const chapterKukis = `-- name: ChapterKukis :many
-SELECT p.id, p.author_id, p.track_id, p.created_at, p.updated_at, p.folded, p.slug, p.title, p.step_id, p.deleted_at, u.id, u.handle, u.display_name, u.bio, u.color, u.invited_by, u.trust, u.probation, u.invites_left, u.is_moderator, u.created_at, u.avatar_path, u.profile_updated_at, u.probation_ended_at, u.notifications_seen_at, u.notify_reactions, u.notify_follows, u.notify_new_tracks, u.theme, u.trust_week, t.title AS track_title, t.slug AS track_slug, ck.body_html
+SELECT p.id, p.author_id, p.track_id, p.created_at, p.updated_at, p.folded, p.slug, p.title, p.step_id, p.deleted_at, u.id, u.handle, u.display_name, u.bio, u.color, u.invited_by, u.trust, u.probation, u.invites_left, u.is_moderator, u.created_at, u.avatar_path, u.probation_ended_at, u.notifications_seen_at, u.notify_reactions, u.notify_follows, u.notify_new_tracks, u.theme, u.trust_week, t.title AS track_title, t.slug AS track_slug, ck.body_html
 FROM roadmap_steps s
 JOIN posts p ON p.step_id = s.id
 JOIN users u ON u.id = p.author_id
@@ -100,7 +100,6 @@ func (q *Queries) ChapterKukis(ctx context.Context, arg ChapterKukisParams) ([]C
 			&i.User.IsModerator,
 			&i.User.CreatedAt,
 			&i.User.AvatarPath,
-			&i.User.ProfileUpdatedAt,
 			&i.User.ProbationEndedAt,
 			&i.User.NotificationsSeenAt,
 			&i.User.NotifyReactions,
