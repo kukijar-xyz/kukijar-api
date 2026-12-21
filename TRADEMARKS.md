@@ -17,8 +17,7 @@ They belong to Orkhan Huseynli, and you may not use them except as this page all
 - Changing the logo, or using it in a way that suggests the project endorses you.
 
 **If you fork:** you have every right the AGPL gives you over the code. Before you deploy or
-publish a fork, rename it and replace the logo files in `static/img/` (`logo.svg`, `logo-white.svg`,
-`favicon.svg`, `og-home.png`), the `Logo` mark in `internal/adapter/web/templates/layout.templ`, and
-the name in the templates.
+publish a fork, rename it. This repository is the API only and holds no logo files; a fork of the
+web app must also replace the logo there.
 
 To ask for permission, open an issue on the repository.
