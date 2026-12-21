@@ -1,5 +1,6 @@
 -- name: Prefs :one
-SELECT notifications_seen_at, notify_reactions, notify_follows, notify_new_tracks FROM users WHERE id = $1;
+-- now is the database clock, which stamps every notification; seen times must come from it too.
+SELECT notifications_seen_at, notify_reactions, notify_follows, notify_new_tracks, now()::timestamptz AS now FROM users WHERE id = $1;
 
 -- name: UnseenGroup :one
 -- The recipient's still-unseen row this event joins, locked so concurrent events regroup one at a time.
