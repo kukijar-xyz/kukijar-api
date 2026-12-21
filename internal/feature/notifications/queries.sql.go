@@ -249,7 +249,7 @@ func (q *Queries) MarkSeen(ctx context.Context, arg MarkSeenParams) error {
 }
 
 const prefs = `-- name: Prefs :one
-SELECT notifications_seen_at, notify_reactions, notify_follows, notify_new_tracks FROM users WHERE id = $1
+SELECT notifications_seen_at, notify_reactions, notify_follows, notify_new_tracks, now()::timestamptz AS now FROM users WHERE id = $1
 `
 
 type PrefsRow struct {
@@ -257,8 +257,10 @@ type PrefsRow struct {
 	NotifyReactions     bool
 	NotifyFollows       bool
 	NotifyNewTracks     bool
+	Now                 time.Time
 }
 
+// now is the database clock, which stamps every notification; seen times must come from it too.
 func (q *Queries) Prefs(ctx context.Context, id string) (PrefsRow, error) {
 	row := q.db.QueryRow(ctx, prefs, id)
 	var i PrefsRow
@@ -267,6 +269,7 @@ func (q *Queries) Prefs(ctx context.Context, id string) (PrefsRow, error) {
 		&i.NotifyReactions,
 		&i.NotifyFollows,
 		&i.NotifyNewTracks,
+		&i.Now,
 	)
 	return i, err
 }

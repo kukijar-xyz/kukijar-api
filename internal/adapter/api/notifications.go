@@ -67,7 +67,6 @@ func (s *Server) notifications(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx, cursor := r.Context(), r.URL.Query().Get("cursor")
-	seenAt := time.Now() // before listing, so nothing arriving meanwhile is marked seen unshown
 	pg, err := s.Notifications.List(ctx, actor(r), cursor)
 	if err != nil {
 		s.fail(w, r, err)
@@ -117,7 +116,7 @@ func (s *Server) notifications(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, out)
 	if cursor == "" {
-		if err := s.Notifications.MarkSeen(ctx, actor(r), seenAt); err != nil {
+		if err := s.Notifications.MarkSeen(ctx, actor(r), pg.SeenAt); err != nil {
 			slog.ErrorContext(ctx, "mark notifications seen", "err", err) // the list is already sent
 		}
 	}

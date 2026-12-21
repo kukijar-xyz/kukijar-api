@@ -209,9 +209,10 @@ type trustData struct {
 }
 
 type Page struct {
-	Items []Item
-	Next  string
-	Prefs Prefs
+	Items  []Item
+	Next   string
+	Prefs  Prefs
+	SeenAt time.Time // the database's time before listing: pass it to MarkSeen
 }
 
 type Prefs struct{ Reactions, Follows, NewTracks bool }
@@ -239,7 +240,7 @@ func (s *Service) List(ctx context.Context, actor *auth.Actor, cursor string) (*
 	if err != nil {
 		return nil, err
 	}
-	out := &Page{Prefs: Prefs{p.NotifyReactions, p.NotifyFollows, p.NotifyNewTracks}}
+	out := &Page{Prefs: Prefs{p.NotifyReactions, p.NotifyFollows, p.NotifyNewTracks}, SeenAt: p.Now}
 	if len(rows) > pageSize {
 		rows = rows[:pageSize]
 		last := rows[len(rows)-1]

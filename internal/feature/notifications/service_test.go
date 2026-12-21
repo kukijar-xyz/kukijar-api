@@ -63,7 +63,11 @@ func TestNotify(t *testing.T) {
 	}
 
 	// Once seen, a new reaction starts a new row.
-	if err := s.MarkSeen(ctx, me, time.Now()); err != nil {
+	pg, err := s.List(ctx, me, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.MarkSeen(ctx, me, pg.SeenAt); err != nil {
 		t.Fatal(err)
 	}
 	if has, _ := s.HasUnseen(ctx, id(1)); has {
