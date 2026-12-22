@@ -357,3 +357,59 @@ func TestPaging(t *testing.T) {
 		t.Fatalf("linked missing: %+v %v", l, err)
 	}
 }
+
+func TestReactions(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	top := f.write(t, f.a, nil, "react to me")
+	f.write(t, f.b, &top.ID, "a reply")
+
+	var trustBefore, trustAfter string
+	trust := func(out *string) {
+		f.pool.QueryRow(ctx, "SELECT string_agg(trust::text || probation::text, ',' ORDER BY id) FROM users").Scan(out)
+	}
+	trust(&trustBefore)
+
+	if _, err := f.s.React(ctx, f.b, top.ID, "slop"); !invalid(err) {
+		t.Fatalf("slop on a comment: %v", err)
+	}
+	if _, err := f.s.React(ctx, nil, top.ID, "sweet"); !errors.Is(err, apperr.ErrForbidden) {
+		t.Fatalf("signed out: %v", err)
+	}
+	if _, err := f.s.React(ctx, f.b, top.ID, "sweet"); err != nil {
+		t.Fatal(err)
+	}
+	sum, err := f.s.React(ctx, f.b, top.ID, "insight") // replaces sweet
+	if err != nil || len(sum.Top) != 1 || sum.Top[0].ID != "insight" || sum.Mine == nil || sum.Mine.ID != "insight" {
+		t.Fatalf("second reaction: %+v %v", sum, err)
+	}
+	f.s.React(ctx, f.kukiAuthor, top.ID, "insight")
+	f.s.React(ctx, f.a, top.ID, "learned")
+	if c, _ := f.s.one(ctx, nil, top.ID); c.Reactions.Text != "Mostly insightful" || c.Reactions.Mine != nil {
+		t.Fatalf("summary signed out: %+v", c.Reactions)
+	}
+	if sum, err := f.s.Unreact(ctx, f.b, top.ID); err != nil || sum.Mine != nil {
+		t.Fatalf("unreact: %+v %v", sum, err)
+	}
+	if _, err := f.s.Unreact(ctx, f.b, top.ID); err != nil {
+		t.Fatalf("unreact twice: %v", err)
+	}
+
+	trust(&trustAfter)
+	var notes int
+	f.pool.QueryRow(ctx, "SELECT count(*) FROM notifications").Scan(&notes)
+	if trustBefore != trustAfter || notes != 0 {
+		t.Fatalf("comment reactions changed trust (%s → %s) or notified (%d)", trustBefore, trustAfter, notes)
+	}
+
+	// A placeholder loses its reactions and takes no new ones.
+	if err := f.s.Delete(ctx, f.a, top.ID); err != nil {
+		t.Fatal(err)
+	}
+	if c, _ := f.s.one(ctx, nil, top.ID); len(c.Reactions.Top) != 0 {
+		t.Fatalf("placeholder kept reactions: %+v", c.Reactions)
+	}
+	if _, err := f.s.React(ctx, f.b, top.ID, "sweet"); !errors.Is(err, apperr.ErrNotFound) {
+		t.Fatalf("react to a placeholder: %v", err)
+	}
+}

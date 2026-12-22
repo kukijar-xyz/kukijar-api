@@ -591,6 +591,37 @@ paths:
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
 
+  /api/v1/comments/{id}/reaction:
+    parameters: [{ $ref: "#/components/parameters/commentId" }]
+    put:
+      tags: [Comments]
+      summary: React to a comment (one reaction per person; this replaces it)
+      description: The 5 good kinds only; slop answers 422. A placeholder answers 404. Changes no trust and notifies nobody.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [kind]
+              additionalProperties: false
+              properties:
+                kind: { type: string, enum: [sweet, insight, dope, curious, learned] }
+      responses:
+        "200": { description: The comment's reactions now, content: { application/json: { schema: { $ref: "#/components/schemas/Reactions" } } } }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+    delete:
+      tags: [Comments]
+      summary: Remove the viewer's reaction from a comment
+      responses:
+        "200": { description: The comment's reactions now, content: { application/json: { schema: { $ref: "#/components/schemas/Reactions" } } } }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+
   /api/v1/images:
     post:
       tags: [Kukis]
@@ -1757,6 +1788,7 @@ components:
         mentions: { type: array, items: { type: string }, description: Lower-cased handles in the text that are real members. Link only these. }
         edited: { type: boolean }
         created_at: { type: string, format: date-time }
+        reactions: { $ref: "#/components/schemas/Reactions", description: "Like a kuki's: top kinds and a Mostly line, never numbers. Empty on a placeholder." }
         actions: { type: array, items: { type: string, enum: [edit, delete, remove] }, description: What the viewer can do. Copy link is always there. }
         replies: { type: array, items: { $ref: "#/components/schemas/Comment" }, description: On a comment, its last 2 replies (or, when linked to a reply, the replies from it on). Empty on a reply. }
         earlier: { type: boolean, description: True when older replies exist; show "Show earlier replies". }

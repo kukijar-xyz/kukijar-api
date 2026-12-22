@@ -14,6 +14,8 @@ func (s *Server) commentRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/comments/{id}/replies", s.listReplies)
 	mux.HandleFunc("PUT /api/v1/comments/{id}", s.editComment)
 	mux.HandleFunc("DELETE /api/v1/comments/{id}", s.noContent(s.Comments.Delete))
+	mux.HandleFunc("PUT /api/v1/comments/{id}/reaction", s.reactComment)
+	mux.HandleFunc("DELETE /api/v1/comments/{id}/reaction", s.unreactComment)
 }
 
 type Comment struct {
@@ -28,6 +30,7 @@ type Comment struct {
 	Mentions   []string            `json:"mentions"`
 	Edited     bool                `json:"edited"`
 	CreatedAt  time.Time           `json:"created_at"`
+	Reactions  Reactions           `json:"reactions"`
 	Actions    []string            `json:"actions"`
 	Replies    []Comment           `json:"replies"` // always empty on a reply
 	Earlier    bool                `json:"earlier"`
@@ -42,7 +45,7 @@ type CommentPage struct {
 
 func (s *Server) comment(c comments.Comment) Comment {
 	out := Comment{ID: c.ID, ParentID: c.ParentID, State: c.State, KukiAuthor: c.KukiAuthor, HTML: c.HTML, Content: c.Content,
-		ImageURLs: c.ImageURLs, Mentions: c.Mentions, Edited: c.Edited, CreatedAt: c.CreatedAt, Actions: c.Actions, Earlier: c.Earlier}
+		ImageURLs: c.ImageURLs, Mentions: c.Mentions, Edited: c.Edited, CreatedAt: c.CreatedAt, Reactions: reactionsOf(c.Reactions), Actions: c.Actions, Earlier: c.Earlier}
 	if a := c.Author; a != nil {
 		p := s.person(a.ID, a.Handle, a.Name, a.Color, a.AvatarPath)
 		out.Author = &p
@@ -130,4 +133,36 @@ func (s *Server) editComment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, s.comment(c))
+}
+
+// reactComment sets the viewer's one reaction; comments have the 5 good kinds, no Slop.
+func (s *Server) reactComment(w http.ResponseWriter, r *http.Request) {
+	if s.me(w, r) == nil {
+		return
+	}
+	var in struct {
+		Kind string `json:"kind"`
+	}
+	if err := decode(w, r, &in); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	sum, err := s.Comments.React(r.Context(), actor(r), r.PathValue("id"), in.Kind)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, reactionsOf(sum))
+}
+
+func (s *Server) unreactComment(w http.ResponseWriter, r *http.Request) {
+	if s.me(w, r) == nil {
+		return
+	}
+	sum, err := s.Comments.Unreact(r.Context(), actor(r), r.PathValue("id"))
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, reactionsOf(sum))
 }

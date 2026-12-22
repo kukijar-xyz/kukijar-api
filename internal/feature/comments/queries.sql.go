@@ -149,6 +149,20 @@ func (q *Queries) DeletePlaceholderIfEmpty(ctx context.Context, id string) error
 	return err
 }
 
+const deleteReaction = `-- name: DeleteReaction :exec
+DELETE FROM comment_reactions WHERE user_id = $1 AND comment_id = $2
+`
+
+type DeleteReactionParams struct {
+	UserID    string
+	CommentID string
+}
+
+func (q *Queries) DeleteReaction(ctx context.Context, arg DeleteReactionParams) error {
+	_, err := q.db.Exec(ctx, deleteReaction, arg.UserID, arg.CommentID)
+	return err
+}
+
 const deleteReactionsOf = `-- name: DeleteReactionsOf :exec
 DELETE FROM comment_reactions WHERE comment_id = $1
 `
@@ -290,6 +304,40 @@ func (q *Queries) MakePlaceholder(ctx context.Context, arg MakePlaceholderParams
 	return err
 }
 
+const myReactions = `-- name: MyReactions :many
+SELECT comment_id, kind FROM comment_reactions WHERE user_id = $1 AND comment_id = ANY($2::text[])
+`
+
+type MyReactionsParams struct {
+	UserID string
+	Ids    []string
+}
+
+type MyReactionsRow struct {
+	CommentID string
+	Kind      string
+}
+
+func (q *Queries) MyReactions(ctx context.Context, arg MyReactionsParams) ([]MyReactionsRow, error) {
+	rows, err := q.db.Query(ctx, myReactions, arg.UserID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []MyReactionsRow
+	for rows.Next() {
+		var i MyReactionsRow
+		if err := rows.Scan(&i.CommentID, &i.Kind); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const postAuthor = `-- name: PostAuthor :one
 
 SELECT author_id FROM posts WHERE id = $1 AND deleted_at IS NULL
@@ -301,6 +349,37 @@ func (q *Queries) PostAuthor(ctx context.Context, id string) (string, error) {
 	var author_id string
 	err := row.Scan(&author_id)
 	return author_id, err
+}
+
+const reactionCounts = `-- name: ReactionCounts :many
+SELECT comment_id, kind, count(*)::int AS n FROM comment_reactions
+WHERE comment_id = ANY($1::text[]) GROUP BY comment_id, kind
+`
+
+type ReactionCountsRow struct {
+	CommentID string
+	Kind      string
+	N         int32
+}
+
+func (q *Queries) ReactionCounts(ctx context.Context, ids []string) ([]ReactionCountsRow, error) {
+	rows, err := q.db.Query(ctx, reactionCounts, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ReactionCountsRow
+	for rows.Next() {
+		var i ReactionCountsRow
+		if err := rows.Scan(&i.CommentID, &i.Kind, &i.N); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const repliesBefore = `-- name: RepliesBefore :many
@@ -430,5 +509,21 @@ func (q *Queries) UpdateComment(ctx context.Context, arg UpdateCommentParams) er
 		arg.BodyMd,
 		arg.BodyHtml,
 	)
+	return err
+}
+
+const upsertReaction = `-- name: UpsertReaction :exec
+INSERT INTO comment_reactions (user_id, comment_id, kind) VALUES ($1, $2, $3)
+ON CONFLICT (user_id, comment_id) DO UPDATE SET kind = EXCLUDED.kind, created_at = now()
+`
+
+type UpsertReactionParams struct {
+	UserID    string
+	CommentID string
+	Kind      string
+}
+
+func (q *Queries) UpsertReaction(ctx context.Context, arg UpsertReactionParams) error {
+	_, err := q.db.Exec(ctx, upsertReaction, arg.UserID, arg.CommentID, arg.Kind)
 	return err
 }
