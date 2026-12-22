@@ -211,41 +211,19 @@ func (s *Service) prepare(ctx context.Context, q *Queries, authorID string, c *C
 			continue
 		}
 		keep = append(keep, ch)
-		for _, a := range ch.Blocks {
-			if a.Type == "picture" && a.ImageID != "" {
-				ids = append(ids, a.ImageID)
-			}
-		}
+		ids = append(ids, pictureIDs(ch)...)
 	}
 	if len(keep) == 0 {
 		return nil, nil, apperr.Invalid("chunks", "Write something first")
 	}
-	paths := map[string]string{}
-	if len(ids) > 0 {
-		rows, err := q.ImagePaths(ctx, ImagePathsParams{OwnerID: authorID, Ids: ids})
-		if err != nil {
-			return nil, nil, err
-		}
-		for _, r := range rows {
-			paths[r.ID] = storage.PublicPrefix + r.StoragePath
-		}
+	paths, err := picturePaths(ctx, q, authorID, ids)
+	if err != nil {
+		return nil, nil, err
 	}
 	out := make([]prepared, 0, len(keep))
 	images := 0
 	for _, ch := range keep {
-		if s.Length(ch) > MaxChunkRunes {
-			return nil, nil, apperr.Invalid("chunks", "Each chunk can be up to 1,000 characters")
-		}
-		for _, a := range ch.Blocks {
-			if a.Type == "picture" && a.ImageID != "" && paths[a.ImageID] == "" {
-				return nil, nil, apperr.Invalid("chunks", "A picture didn’t finish uploading. Remove it or choose it again.")
-			}
-			if utf8.RuneCountInString(a.Alt) > MaxAlt {
-				return nil, nil, apperr.Invalid("chunks", "Picture descriptions can be up to 300 characters")
-			}
-		}
-		md := toMarkdown(ch, func(id string) string { return paths[id] })
-		h, err := s.md.Render(md)
+		md, h, err := s.renderChunk(ch, paths)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -260,6 +238,63 @@ func (s *Service) prepare(ctx context.Context, q *Queries, authorID string, c *C
 		return nil, nil, apperr.Invalid("chunks", "A kuki can have up to 4 pictures")
 	}
 	return out, ids, nil
+}
+
+// RenderChunk checks and renders one chunk, for content that isn't a kuki (comments).
+func (s *Service) RenderChunk(ctx context.Context, authorID string, c ChunkContent) (md, html string, imageIDs []string, err error) {
+	if err := (&Content{Chunks: []ChunkContent{c}}).Check(); err != nil {
+		return "", "", nil, err
+	}
+	imageIDs = pictureIDs(c)
+	paths, err := picturePaths(ctx, s.q, authorID, imageIDs)
+	if err != nil {
+		return "", "", nil, err
+	}
+	md, html, err = s.renderChunk(c, paths)
+	return md, html, imageIDs, err
+}
+
+func pictureIDs(c ChunkContent) []string {
+	var ids []string
+	for _, a := range c.Blocks {
+		if a.Type == "picture" && a.ImageID != "" {
+			ids = append(ids, a.ImageID)
+		}
+	}
+	return ids
+}
+
+// picturePaths maps the author's uploaded pictures to their public paths; others' pictures are left out.
+func picturePaths(ctx context.Context, q *Queries, authorID string, ids []string) (map[string]string, error) {
+	paths := map[string]string{}
+	if len(ids) == 0 {
+		return paths, nil
+	}
+	rows, err := q.ImagePaths(ctx, ImagePathsParams{OwnerID: authorID, Ids: ids})
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range rows {
+		paths[r.ID] = storage.PublicPrefix + r.StoragePath
+	}
+	return paths, nil
+}
+
+func (s *Service) renderChunk(ch ChunkContent, paths map[string]string) (md, html string, err error) {
+	if s.Length(ch) > MaxChunkRunes {
+		return "", "", apperr.Invalid("chunks", "Each chunk can be up to 1,000 characters")
+	}
+	for _, a := range ch.Blocks {
+		if a.Type == "picture" && a.ImageID != "" && paths[a.ImageID] == "" {
+			return "", "", apperr.Invalid("chunks", "A picture didn’t finish uploading. Remove it or choose it again.")
+		}
+		if utf8.RuneCountInString(a.Alt) > MaxAlt {
+			return "", "", apperr.Invalid("chunks", "Picture descriptions can be up to 300 characters")
+		}
+	}
+	md = toMarkdown(ch, func(id string) string { return paths[id] })
+	html, err = s.md.Render(md)
+	return md, html, err
 }
 
 func (s *Service) insertChunks(ctx context.Context, q *Queries, postID, authorID string, chunks []prepared, images []string) error {

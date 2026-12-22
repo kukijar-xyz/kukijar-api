@@ -161,6 +161,17 @@ func TestUpdateAndImageCap(t *testing.T) {
 	if _, err := s.Create(ctx, a, CreateInput{TrackID: tr.ID, Content: theirs}); !errors.As(err, &ve) {
 		t.Fatalf("unknown image accepted: %v", err)
 	}
+	// RenderChunk applies the same per-chunk rules on its own (comments use it).
+	rmd, html, ids, err := s.RenderChunk(ctx, a.UserID, NewChunk("", "hi", pic(1)))
+	if err != nil || len(ids) != 1 || ids[0] != "IMG0" || !strings.Contains(html, "<img ") || !strings.Contains(rmd, "hi") {
+		t.Fatalf("RenderChunk: %v %q %v", err, html, ids)
+	}
+	if _, _, _, err := s.RenderChunk(ctx, b.UserID, NewChunk("", "", pic(1))); !errors.As(err, &ve) {
+		t.Fatalf("RenderChunk took another person's picture: %v", err)
+	}
+	if _, _, _, err := s.RenderChunk(ctx, a.UserID, NewChunk("", strings.Repeat("x", 1001), nil)); !errors.As(err, &ve) {
+		t.Fatalf("RenderChunk took 1,001 characters: %v", err)
+	}
 	// 1,000 characters plus picture descriptions and formatting is still within the limit.
 	four := Content{Chunks: []ChunkContent{NewChunk("", "**"+strings.Repeat("x", 1000)+"**", pic(4))}}
 	p, err := s.Create(ctx, a, CreateInput{TrackID: tr.ID, Content: four})
