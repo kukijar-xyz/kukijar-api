@@ -16,7 +16,6 @@ SELECT count(*) FROM drafts WHERE author_id = $1 AND deleted_at IS NULL AND stat
 
 -- name: InsertDraft :one
 INSERT INTO drafts (id, author_id, track_id, content) VALUES ($1, $2, $3, $4)
-ON CONFLICT (id) DO NOTHING
 RETURNING revision, updated_at;
 
 -- name: UpdateDraft :one
@@ -32,10 +31,8 @@ UPDATE drafts SET deleted_at = NULL, updated_at = now()
 WHERE id = $1 AND author_id = $2 AND status = 'editing' AND deleted_at IS NOT NULL;
 
 -- name: DiscardDraft :execrows
--- Also makes a tombstone for a draft whose first save hasn't landed yet, so that save can't create it.
-INSERT INTO drafts (id, author_id, content, status, deleted_at) VALUES ($1, $2, '{"v":1,"chunks":[]}', 'discarded', now())
-ON CONFLICT (id) DO UPDATE SET status = 'discarded', content = excluded.content, deleted_at = now()
-WHERE drafts.author_id = excluded.author_id AND drafts.status IN ('editing', 'discarded');
+UPDATE drafts SET status = 'discarded', content = '{"v":1,"chunks":[]}', deleted_at = now()
+WHERE id = $1 AND author_id = $2 AND status IN ('editing', 'discarded');
 
 -- name: MarkPosted :exec
 UPDATE drafts SET status = 'posted', post_id = $2, updated_at = now() WHERE id = $1;

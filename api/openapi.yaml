@@ -932,6 +932,35 @@ paths:
               schema: { type: object, properties: { drafts: { type: array, items: { $ref: "#/components/schemas/DraftItem" } } } }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
+    post:
+      tags: [Drafts]
+      summary: Start a draft
+      description: >-
+        The server makes the draft's id; save it later with PUT /api/v1/drafts/{id}. A retry after a lost
+        response makes a second draft, so don't retry it on your own. Never uses one of the day's posts.
+        Up to 100 drafts (422).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [content]
+              additionalProperties: false
+              properties:
+                track_id: { type: [string, "null"], description: Null or empty for no track yet. Someone else's track is dropped. }
+                content: { $ref: "#/components/schemas/Content" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties: { id: { type: string }, revision: { type: integer }, saved_at: { type: string, format: date-time } }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
 
   /api/v1/drafts/{id}:
     parameters: [{ $ref: "#/components/parameters/draftId" }]
@@ -946,11 +975,11 @@ paths:
         "404": { $ref: "#/components/responses/Error" }
     put:
       tags: [Drafts]
-      summary: Create or save a draft
+      summary: Save a draft
       description: >-
-        base_revision 0 creates the draft. Send the last revision you got back; the same content sent again is safe.
+        Updates a draft made with POST /api/v1/drafts; an unknown id is a 404. Send the last revision you got back; the same content sent again is safe.
         Other changes on an old revision are a 409 and overwrite nothing. 410 means the draft was discarded.
-        Saving never uses one of the day's posts. Up to 100 drafts.
+        Saving never uses one of the day's posts.
       requestBody:
         required: true
         content:
@@ -971,6 +1000,7 @@ paths:
               schema: { type: object, properties: { revision: { type: integer }, saved_at: { type: string, format: date-time } } }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
         "410": { $ref: "#/components/responses/Error" }
         "422": { $ref: "#/components/responses/Error" }
@@ -1381,7 +1411,7 @@ components:
   parameters:
     cursor: { name: cursor, in: query, schema: { type: string }, description: The previous page's next. }
     postId: { name: id, in: path, required: true, schema: { type: string } }
-    draftId: { name: id, in: path, required: true, schema: { type: string, pattern: "^[0-9A-HJKMNP-TV-Z]{26}$" }, description: A ULID the app makes. }
+    draftId: { name: id, in: path, required: true, schema: { type: string, pattern: "^[0-9A-HJKMNP-TV-Z]{26}$" }, description: The ULID POST /api/v1/drafts returned. }
     trackId: { name: id, in: path, required: true, schema: { type: string } }
     handle: { name: handle, in: path, required: true, schema: { type: string } }
     readSlug: { name: slug, in: path, required: true, schema: { type: string } }
