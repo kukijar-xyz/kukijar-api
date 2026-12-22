@@ -65,6 +65,7 @@ type Prefs struct {
 	Follows   bool `json:"follows"`
 	NewTracks bool `json:"new_tracks"`
 	BookClubs bool `json:"book_clubs"`
+	Comments  bool `json:"comments"`
 }
 
 // Onboarding is the 403 before the profile exists, with what the sign-in told us to prefill it.
@@ -93,7 +94,7 @@ func (s *Server) writeMe(w http.ResponseWriter, r *http.Request, status int, u *
 	_, trust := users.TrustLevel(u.Trust)
 	m := Me{Person: s.person(u.ID, u.Handle, u.DisplayName, u.Color, u.AvatarPath), Theme: u.Theme, Bio: u.Bio, Provider: actor(r).Provider,
 		Standing:    Standing{Trust: trust, InvitesLeft: int(u.InvitesLeft)},
-		NotifyPrefs: Prefs{u.NotifyReactions, u.NotifyFollows, u.NotifyNewTracks, u.NotifyBookClubs}, Tracks: []MyTrack{}}
+		NotifyPrefs: Prefs{u.NotifyReactions, u.NotifyFollows, u.NotifyNewTracks, u.NotifyBookClubs, u.NotifyComments}, Tracks: []MyTrack{}}
 	var err error
 	if u.InvitedBy != nil {
 		inv, err := s.Users.Get(ctx, *u.InvitedBy)

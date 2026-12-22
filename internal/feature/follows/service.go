@@ -88,7 +88,7 @@ func (s *Service) Set(ctx context.Context, actor *auth.Actor, authorID string, s
 				gone = append(gone, *p)
 			}
 		}
-		if err := notifications.Retract(ctx, tx, authorID, actor.UserID, gone); err != nil {
+		if err := notifications.Retract(ctx, tx, notifications.Follow, authorID, actor.UserID, gone); err != nil {
 			return err
 		}
 		if st.All {

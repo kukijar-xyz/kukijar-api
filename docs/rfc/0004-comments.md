@@ -284,7 +284,7 @@ flowchart LR
 |---|---|
 | `comments` (new) | `List`, `Thread`, `Replies`, `Create`, `Edit`, `Delete`, `React`, `Unreact`, `DeleteAllBy` (for account delete later). Own `queries.sql` and `sqlc.yaml` entry. |
 | `posts` | Add an exported `RenderChunk(ctx, authorID, ChunkContent) (md, html string, imageIDs []string, err error)`: block types, length, picture checks, Markdown and sanitized HTML for one chunk. `prepare` shares its parts (`picturePaths`, `renderChunk`) and keeps looking up every picture of a kuki in one query, inside its transaction, so kukis do not change. No other change. |
-| `notifications` | 3 new kinds: `comment` (group = post id), `reply` (group = level 1 comment id), `mention` (no group). `Event` gets `CommentID`. The `notify_comments` switch. `Item` gets the comment excerpt. `Retract` takes a kind, so a comment delete can take the writer out. |
+| `notifications` | 3 new kinds: `comment` (group = post id), `reply` (group = level 1 comment id), `mention` (no group). `Event` gets `CommentID` and `ThreadID` (the level 1 comment, for a reply's group). A grouped row points at its newest comment. The `notify_comments` switch. `Item` gets `CommentID` and a plain-text `Excerpt`. `Retract` takes a kind; `RetractComment` takes an erased comment out before its row goes (the foreign key cascade would drop a whole grouped row): its mentions go, its writer leaves the group unless they have another live comment in it, and the row shows the group's newest other comment or goes. |
 | `media` | `StaleImages` skips pictures with a `comment_id`. |
 | `api` | `comments.go` handlers. Routes in the API router. `openapi.yaml` updated, with `comments` in `NotificationSettings`. |
 | `feed` | No change. |
@@ -292,7 +292,7 @@ flowchart LR
 - `comments.Create` and `Edit` check the block types (text, code, picture, formula), at most 1 picture, and "more than a leading `@name`". Then they call `posts.RenderChunk` and link the picture with `comment_id`.
 - `Delete` decides "delete" or "remove" from the viewer: the author deletes; the kuki author removes. Anybody else gets 403.
 - `Create` calls `notifications.Notify` in the same transaction.
-- `Delete` calls `Retract` in the same transaction, for the comment, reply and mention notifications of that comment.
+- `Delete` (and `DeleteAllBy`) calls `RetractComment` in the same transaction, before the row is erased, for a delete and a remove alike.
 
 ### 4.3 API
 

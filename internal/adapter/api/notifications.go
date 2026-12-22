@@ -22,6 +22,8 @@ type Notification struct {
 	PostID       string     `json:"post_id,omitempty"`
 	PostHTML     string     `json:"post_html,omitempty"` // first chunk, for the excerpt
 	PostTitle    string     `json:"post_title,omitempty"`
+	CommentID    string     `json:"comment_id,omitempty"` // comment, reply, mention: link to ?comment=
+	Excerpt      string     `json:"excerpt,omitempty"`    // that comment as plain text
 	Track        *NoteTrack `json:"track,omitempty"`
 	Reason       string     `json:"reason,omitempty"` // slop
 	Prompt       string     `json:"prompt,omitempty"` // new_track: open, added or dismissed
@@ -92,7 +94,7 @@ func (s *Server) notifications(w http.ResponseWriter, r *http.Request) {
 		Settings: Prefs(pg.Prefs)}
 	for _, it := range pg.Items {
 		n := Notification{ID: it.ID, Kind: it.Kind, Actors: []Actor{}, HasMore: it.HasMore, PostID: it.PostID, PostHTML: it.PostHTML, PostTitle: it.PostTitle,
-			Reason: it.Reason, Prompt: it.Prompt, Chapter: it.Chapter, ChapterTitle: it.ChapterTitle, New: it.New, At: it.When}
+			CommentID: it.CommentID, Excerpt: it.Excerpt, Reason: it.Reason, Prompt: it.Prompt, Chapter: it.Chapter, ChapterTitle: it.ChapterTitle, New: it.New, At: it.When}
 		if it.Club != nil {
 			n.Read = &ReadRef{Slug: it.Club.Slug, Title: it.Club.Title, CoverURL: s.mediaURL(it.Club.CoverPath)}
 			switch it.Kind {
@@ -143,6 +145,7 @@ func (s *Server) notificationSettings(w http.ResponseWriter, r *http.Request) {
 		Follows   *bool `json:"follows"`
 		NewTracks *bool `json:"new_tracks"`
 		BookClubs *bool `json:"book_clubs"`
+		Comments  *bool `json:"comments"`
 	}
 	if err := decode(w, r, &in); err != nil {
 		s.fail(w, r, err)

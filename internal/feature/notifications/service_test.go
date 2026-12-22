@@ -79,14 +79,14 @@ func TestNotify(t *testing.T) {
 	}
 
 	// Switches off: not created. Always-on kinds still are; Slop never names anyone; folding notifies once.
-	if p := page(t, s, me).Prefs; p != (Prefs{true, true, true, true}) {
+	if p := page(t, s, me).Prefs; p != (Prefs{true, true, true, true, true}) {
 		t.Fatalf("every switch starts on: %+v", p)
 	}
 	off := false
-	if p, err := s.UpdateSettings(ctx, me, PrefsChange{Reactions: &off}); err != nil || p != (Prefs{false, true, true, true}) {
+	if p, err := s.UpdateSettings(ctx, me, PrefsChange{Reactions: &off}); err != nil || p != (Prefs{false, true, true, true, true}) {
 		t.Fatalf("only reactions change: %+v %v", p, err)
 	}
-	if p, err := s.UpdateSettings(ctx, me, PrefsChange{BookClubs: &off}); err != nil || p != (Prefs{false, true, true, false}) || page(t, s, me).Prefs != p {
+	if p, err := s.UpdateSettings(ctx, me, PrefsChange{BookClubs: &off}); err != nil || p != (Prefs{false, true, true, false, true}) || page(t, s, me).Prefs != p {
 		t.Fatalf("book clubs saved: %+v %v", p, err)
 	}
 	react(3)

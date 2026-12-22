@@ -1683,6 +1683,7 @@ components:
         follows: { type: boolean }
         new_tracks: { type: boolean }
         book_clubs: { type: boolean, default: true, description: "Book club notices: club_request, club_approved, club_removed and chapter_open." }
+        comments: { type: boolean, default: true, description: "Comments and replies: comment, reply and mention notices." }
 
     TrackRef:
       type: object
@@ -1932,8 +1933,8 @@ components:
         id: { type: string }
         kind:
           type: string
-          enum: [reaction, follow, new_track, invite_accepted, slop, folded, probation_ended, trust_level, posting_open, club_request, club_approved, club_removed, chapter_open]
-          description: "club_request goes to the host; club_approved, club_removed and chapter_open to a member. track is the recipient's club track. On club_approved actors is [the host who approved]."
+          enum: [reaction, follow, new_track, invite_accepted, slop, folded, probation_ended, trust_level, posting_open, club_request, club_approved, club_removed, chapter_open, comment, reply, mention]
+          description: "club_request goes to the host; club_approved, club_removed and chapter_open to a member. track is the recipient's club track. On club_approved actors is [the host who approved]. comment goes to the kuki's author (grouped by kuki), reply to the thread's author (grouped by thread), mention to a person named with @handle; each person gets one of them per comment."
         actors:
           type: array
           maxItems: 2
@@ -1946,6 +1947,8 @@ components:
         post_id: { type: string }
         post_html: { type: string, description: First chunk, for the excerpt. }
         post_title: { type: string, description: The kuki's title; absent when untitled. }
+        comment_id: { type: string, description: "comment, reply and mention: the newest comment in it. Link to the kuki with ?comment= this id." }
+        excerpt: { type: string, description: "comment, reply and mention: that comment as plain text; the app cuts it to 2 lines." }
         track:
           allOf:
             - { $ref: "#/components/schemas/TrackRef" }

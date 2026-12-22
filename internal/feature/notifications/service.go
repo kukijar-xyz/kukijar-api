@@ -1,4 +1,4 @@
-// Package notifications holds in-app messages to one person about their own kukis, tracks, invites and
+// Package notifications holds in-app messages to one person about their own kukis, comments, tracks, invites and
 // access. They are grouped while unseen and carry names, never numbers. Other features call Notify inside
 // their own transaction, so an event and its notification commit or roll back together.
 package notifications
@@ -19,6 +19,7 @@ import (
 
 	"github.com/orkhan-huseyn/kukijar/internal/platform/apperr"
 	"github.com/orkhan-huseyn/kukijar/internal/platform/auth"
+	"github.com/orkhan-huseyn/kukijar/internal/platform/markdown"
 )
 
 const (
@@ -34,6 +35,9 @@ const (
 	ClubApproved   = "club_approved"
 	ClubRemoved    = "club_removed"
 	ChapterOpen    = "chapter_open" // TrackID is the member's own club track
+	Comment        = "comment"      // to the kuki's author; grouped by kuki
+	Reply          = "reply"        // to the thread's author; grouped by thread
+	Mention        = "mention"      // to a person named with @handle; never grouped
 )
 
 // Why a trust level moved. Empty when steady gains raised it.
@@ -58,6 +62,8 @@ type Event struct {
 	Why       string    // TrustLevel only: TrustFold, ...
 	Until     time.Time // TrustFold only: when the fold's trust comes back at the latest
 	Chapter   int       // ChapterOpen only: the chapter number
+	CommentID string    // Comment, Reply and Mention: the new comment
+	ThreadID  string    // Reply only: the level 1 comment
 }
 
 type Service struct {
@@ -96,6 +102,10 @@ func Notify(ctx context.Context, tx pgx.Tx, e Event) error {
 		if !p.NotifyBookClubs {
 			return nil
 		}
+	case Comment, Reply, Mention:
+		if !p.NotifyComments {
+			return nil
+		}
 	case Folded: // once per kuki, even if it unfolds and folds again
 		if done, err := q.Exists(ctx, ExistsParams{RecipientID: e.Recipient, Kind: Folded, PostID: &e.PostID}); err != nil || done {
 			return err
@@ -115,6 +125,10 @@ func Notify(ctx context.Context, tx pgx.Tx, e Event) error {
 		group = &e.PostID
 	case ClubRequest: // "3 people asked to join"; the host's track stands for the club
 		group = &e.TrackID
+	case Comment:
+		group = &e.PostID
+	case Reply:
+		group = &e.ThreadID
 	case Follow:
 		g := e.TrackID
 		if e.All {
@@ -130,7 +144,7 @@ func Notify(ctx context.Context, tx pgx.Tx, e Event) error {
 			if e.Kind != ClubRequest { // a request keeps everyone who asked, for its count; a read has at most 50 members
 				ids = ids[:min(len(ids), 3)]
 			}
-			return q.Regroup(ctx, RegroupParams{ID: row.ID, ActorIds: ids, HasMore: more})
+			return q.Regroup(ctx, RegroupParams{ID: row.ID, ActorIds: ids, HasMore: more, CommentID: optional(e.CommentID)})
 		} else if !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
@@ -146,6 +160,7 @@ func Notify(ctx context.Context, tx pgx.Tx, e Event) error {
 	if e.TrackID != "" {
 		in.TrackID = &e.TrackID
 	}
+	in.CommentID = optional(e.CommentID)
 	if e.Kind == Slop {
 		in.Data, _ = json.Marshal(map[string]string{"slop_reason": e.Reason})
 	}
@@ -162,17 +177,42 @@ func Notify(ctx context.Context, tx pgx.Tx, e Event) error {
 	return q.Insert(ctx, in)
 }
 
-// Retract takes actor back out of recipient's follow notices for the given groups (track ids or "all"),
-// deleting a notice nobody is left in. Used when a follow is undone.
-func Retract(ctx context.Context, tx pgx.Tx, recipient, actor string, groups []string) error {
+func optional(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
+}
+
+// Retract takes actor back out of recipient's notices of a kind for the given groups, deleting a notice
+// nobody is left in. Used when a follow is undone (groups are track ids or "all").
+func Retract(ctx context.Context, tx pgx.Tx, kind, recipient, actor string, groups []string) error {
 	if len(groups) == 0 {
 		return nil
 	}
 	q := New(tx)
-	if err := q.RemoveActor(ctx, RemoveActorParams{RecipientID: recipient, Kind: Follow, Actor: actor, Groups: groups}); err != nil {
+	if err := q.RemoveActor(ctx, RemoveActorParams{RecipientID: recipient, Kind: kind, Actor: actor, Groups: groups}); err != nil {
 		return err
 	}
-	return q.DeleteEmpty(ctx, DeleteEmptyParams{RecipientID: recipient, Kind: Follow})
+	return q.DeleteEmpty(ctx, DeleteEmptyParams{RecipientID: recipient, Kind: kind})
+}
+
+// RetractComment takes a comment that is being erased out of its notices, before its row goes (the
+// foreign key would delete a whole grouped notice with it). Its mentions go; its writer leaves the group's
+// notices unless another live comment of theirs is in it; a notice showing it shows the group's newest other
+// comment, or goes when none is left. kind and group are Comment and the kuki id, or Reply and the thread id.
+func RetractComment(ctx context.Context, tx pgx.Tx, commentID, writer, kind, group string) error {
+	q := New(tx)
+	if err := q.DeleteMentions(ctx, &commentID); err != nil {
+		return err
+	}
+	if err := q.RemoveCommenter(ctx, RemoveCommenterParams{Writer: writer, Kind: kind, GroupKey: group, CommentID: commentID}); err != nil {
+		return err
+	}
+	if err := q.Repoint(ctx, RepointParams{CommentID: commentID, Kind: kind, GroupKey: group}); err != nil {
+		return err
+	}
+	return q.DeleteEmptyGroup(ctx, DeleteEmptyGroupParams{Kind: kind, GroupKey: group})
 }
 
 type Person struct {
@@ -191,6 +231,8 @@ type Item struct {
 	PostSlug     string
 	PostHTML     string // first chunk, for the excerpt
 	PostTitle    string
+	CommentID    string // comment, reply and mention: the newest comment in it
+	Excerpt      string // that comment as plain text
 	Track        *Track
 	Reason       string    // Slop
 	Prompt       string    // new_track: "open", "added" or "dismissed"
@@ -233,10 +275,10 @@ type Page struct {
 	SeenAt time.Time // the database's time before listing: pass it to MarkSeen
 }
 
-type Prefs struct{ Reactions, Follows, NewTracks, BookClubs bool }
+type Prefs struct{ Reactions, Follows, NewTracks, BookClubs, Comments bool }
 
 // PrefsChange sets the switches that aren't nil.
-type PrefsChange struct{ Reactions, Follows, NewTracks, BookClubs *bool }
+type PrefsChange struct{ Reactions, Follows, NewTracks, BookClubs, Comments *bool }
 
 const pageSize = 30
 
@@ -261,7 +303,7 @@ func (s *Service) List(ctx context.Context, actor *auth.Actor, cursor string) (*
 	if err != nil {
 		return nil, err
 	}
-	out := &Page{Prefs: Prefs{p.NotifyReactions, p.NotifyFollows, p.NotifyNewTracks, p.NotifyBookClubs}, SeenAt: p.Now}
+	out := &Page{Prefs: Prefs{p.NotifyReactions, p.NotifyFollows, p.NotifyNewTracks, p.NotifyBookClubs, p.NotifyComments}, SeenAt: p.Now}
 	if len(rows) > pageSize {
 		rows = rows[:pageSize]
 		last := rows[len(rows)-1]
@@ -286,6 +328,9 @@ func (s *Service) List(ctx context.Context, actor *auth.Actor, cursor string) (*
 		}
 		if r.PostID != nil {
 			it.PostID, it.PostSlug = *r.PostID, r.PostSlug
+		}
+		if r.CommentID != nil {
+			it.CommentID, it.Excerpt = *r.CommentID, markdown.Plain(r.CommentHtml)
 		}
 		if r.TrackID != "" {
 			it.Track = &Track{ID: r.TrackID, Title: r.TrackTitle, Slug: r.TrackSlug, Handle: r.TrackHandle}
@@ -378,8 +423,8 @@ func (s *Service) UpdateSettings(ctx context.Context, actor *auth.Actor, c Prefs
 		return pgtype.Bool{Bool: *b, Valid: true}
 	}
 	p, err := s.q.SetPrefs(ctx, SetPrefsParams{ID: actor.UserID, Reactions: opt(c.Reactions), Follows: opt(c.Follows),
-		NewTracks: opt(c.NewTracks), BookClubs: opt(c.BookClubs)})
-	return Prefs{p.NotifyReactions, p.NotifyFollows, p.NotifyNewTracks, p.NotifyBookClubs}, err
+		NewTracks: opt(c.NewTracks), BookClubs: opt(c.BookClubs), Comments: opt(c.Comments)})
+	return Prefs{p.NotifyReactions, p.NotifyFollows, p.NotifyNewTracks, p.NotifyBookClubs, p.NotifyComments}, err
 }
 
 // Prune deletes notifications older than the cutoff (the cron passes 90 days).
