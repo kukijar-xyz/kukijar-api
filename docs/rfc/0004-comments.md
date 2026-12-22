@@ -280,7 +280,7 @@ flowchart LR
 | Package | Change |
 |---|---|
 | `comments` (new) | `List`, `Thread`, `Replies`, `Create`, `Edit`, `Delete`, `React`, `Unreact`, `DeleteAllBy` (for account delete later). Own `queries.sql` and `sqlc.yaml` entry. |
-| `posts` | Move the work for one chunk out of `prepare` into an exported `RenderChunk(ctx, authorID, ChunkContent) (md, html string, imageIDs []string, err error)`: length, picture checks, Markdown and sanitized HTML. `prepare` calls it, so kukis do not change. No other change. |
+| `posts` | Add an exported `RenderChunk(ctx, authorID, ChunkContent) (md, html string, imageIDs []string, err error)`: block types, length, picture checks, Markdown and sanitized HTML for one chunk. `prepare` shares its parts (`picturePaths`, `renderChunk`) and keeps looking up every picture of a kuki in one query, inside its transaction, so kukis do not change. No other change. |
 | `notifications` | 3 new kinds: `comment` (group = post id), `reply` (group = level 1 comment id), `mention` (no group). `Event` gets `CommentID`. The `notify_comments` switch. `Item` gets the comment excerpt. `Retract` takes a kind, so a comment delete can take the writer out. |
 | `media` | `StaleImages` skips pictures with a `comment_id`. |
 | `api` | `comments.go` handlers. Routes in the API router. `openapi.yaml` updated, with `comments` in `NotificationSettings`. |
