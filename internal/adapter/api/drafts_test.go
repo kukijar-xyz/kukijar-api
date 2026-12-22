@@ -2,19 +2,23 @@ package api
 
 import "testing"
 
-// TestDrafts saves a draft over two revisions, refuses a stale save, trashes and restores it, and posts it.
+// TestDrafts starts a draft, saves it over two revisions, refuses a stale save, trashes and restores it, and posts it.
 func TestDrafts(t *testing.T) {
 	c, v, pool := newAPI(t)
 	amira, tomas := c.person(v, 1, "amira"), c.person(v, 2, "tomas")
 	trackID := c.want(201, "POST", "/api/v1/tracks", amira, map[string]any{"title": "Coins"})["id"].(string)
 	pool.Exec(t.Context(), "UPDATE users SET probation = false")
 
-	const id = "01JABCDEFGHJKMNPQRSTVWXYZ0"
 	content := func(md string) map[string]any {
 		return map[string]any{"v": 1, "title": "Dirhams", "chunks": []map[string]any{{"id": "c1", "blocks": []any{map[string]any{"type": "text", "md": md}}}}}
 	}
-	c.want(422, "PUT", "/api/v1/drafts/not-a-ulid", amira, map[string]any{"base_revision": 0, "content": content("x")})
-	rev := c.want(200, "PUT", "/api/v1/drafts/"+id, amira, map[string]any{"base_revision": 0, "content": content("first")})["revision"].(float64)
+	c.want(404, "PUT", "/api/v1/drafts/01JABCDEFGHJKMNPQRSTVWXYZ0", amira, map[string]any{"base_revision": 0, "content": content("x")})
+	c.want(422, "POST", "/api/v1/drafts", amira, map[string]any{"content": "not content"})
+	created := c.want(201, "POST", "/api/v1/drafts", amira, map[string]any{"content": content("first")})
+	id, rev := created["id"].(string), created["revision"].(float64)
+	if rev != 1 || created["saved_at"] == nil {
+		t.Fatalf("created: %v", created)
+	}
 	rev2 := c.want(200, "PUT", "/api/v1/drafts/"+id, amira, map[string]any{"base_revision": rev, "track_id": trackID, "content": content("second")})["revision"].(float64)
 	c.want(409, "PUT", "/api/v1/drafts/"+id, amira, map[string]any{"base_revision": rev, "content": content("stale")})
 	c.want(404, "GET", "/api/v1/drafts/"+id, tomas, nil)
@@ -38,8 +42,7 @@ func TestDrafts(t *testing.T) {
 	}
 	c.want(200, "GET", "/api/v1/posts/"+post, "", nil)
 
-	const other = "01JABCDEFGHJKMNPQRSTVWXYZ1"
-	c.want(200, "PUT", "/api/v1/drafts/"+other, amira, map[string]any{"base_revision": 0, "content": content("gone soon")})
+	other := c.want(201, "POST", "/api/v1/drafts", amira, map[string]any{"content": content("gone soon")})["id"].(string)
 	c.want(204, "POST", "/api/v1/drafts/"+other+"/discard", amira, nil)
 	c.want(410, "PUT", "/api/v1/drafts/"+other, amira, map[string]any{"base_revision": 1, "content": content("again")})
 }

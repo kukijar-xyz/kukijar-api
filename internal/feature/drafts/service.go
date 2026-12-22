@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/oklog/ulid/v2"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/orkhan-huseyn/kukijar/internal/feature/posts"
@@ -149,63 +150,62 @@ func (s *Service) Get(ctx context.Context, actor *auth.Actor, id string) (*View,
 		Status: d.Status, PostID: d.PostID}, nil
 }
 
-type SaveInput struct {
-	BaseRevision int             `json:"base_revision"` // 0 creates the draft
-	TrackID      *string         `json:"track_id"`
-	Content      json.RawMessage `json:"content"`
+// Input is a draft's track and content, as the editor sends them.
+type Input struct {
+	TrackID *string         `json:"track_id"`
+	Content json.RawMessage `json:"content"`
 }
 
-// Save creates or updates a draft. It's safe to repeat: the same content sent again with an older
-// revision returns the current one. Other changes on an old revision are a conflict and overwrite nothing;
-// a discarded draft is gone. Saving never uses a daily kuki.
-func (s *Service) Save(ctx context.Context, actor *auth.Actor, id string, in SaveInput) (revision int, savedAt time.Time, err error) {
-	if err := s.canWrite(ctx, actor); err != nil {
-		return 0, time.Time{}, err
-	}
-	if !ValidID(id) {
-		return 0, time.Time{}, apperr.Invalid("id", "Bad draft id")
-	}
-	if len(in.Content) > MaxBytes {
-		return 0, time.Time{}, apperr.Invalid("content", "This draft is too big to save")
-	}
-	var c posts.Content
-	if err := json.Unmarshal(in.Content, &c); err != nil {
-		return 0, time.Time{}, apperr.Invalid("content", "Bad draft content")
-	}
-	if err := c.Check(); err != nil {
-		return 0, time.Time{}, err
-	}
-	c.V = 1
-	content, _ := json.Marshal(c)
-	if in.TrackID != nil && *in.TrackID == "" {
-		in.TrackID = nil
-	}
+type SaveInput struct {
+	BaseRevision int `json:"base_revision"`
+	Input
+}
 
+// Create starts a draft under a new id, at revision 1. Saving never uses a daily kuki.
+func (s *Service) Create(ctx context.Context, actor *auth.Actor, in Input) (id string, revision int, savedAt time.Time, err error) {
+	content, err := s.check(ctx, actor, &in)
+	if err != nil {
+		return "", 0, time.Time{}, err
+	}
+	id = ulid.Make().String()
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		q := s.q.WithTx(tx)
-		// Two saves of a new draft (a retry and the tab-closing save) wait here, so the second sees the first.
-		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtext($1))", id); err != nil {
+		if err := s.dropForeignTrack(ctx, tx, actor.UserID, &in); err != nil {
 			return err
 		}
-		if in.TrackID != nil {
-			if ok, err := s.ownsTrack(ctx, tx, actor.UserID, *in.TrackID); err != nil {
-				return err
-			} else if !ok {
-				in.TrackID = nil // a deleted or someone else's track: the editor asks for one again
-			}
+		n, err := q.CountLive(ctx, actor.UserID)
+		if err != nil {
+			return err
+		}
+		if n >= MaxDrafts {
+			return ErrFull
+		}
+		row, err := q.InsertDraft(ctx, InsertDraftParams{ID: id, AuthorID: actor.UserID, TrackID: in.TrackID, Content: content})
+		revision, savedAt = int(row.Revision), row.UpdatedAt
+		return err
+	})
+	if err != nil {
+		return "", 0, time.Time{}, err
+	}
+	return id, revision, savedAt, nil
+}
+
+// Save updates a draft. It's safe to repeat: the same content sent again with an older revision returns
+// the current one. Other changes on an old revision are a conflict and overwrite nothing; a discarded
+// draft is gone. Saving never uses a daily kuki.
+func (s *Service) Save(ctx context.Context, actor *auth.Actor, id string, in SaveInput) (revision int, savedAt time.Time, err error) {
+	content, err := s.check(ctx, actor, &in.Input)
+	if err != nil {
+		return 0, time.Time{}, err
+	}
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		q := s.q.WithTx(tx)
+		if err := s.dropForeignTrack(ctx, tx, actor.UserID, &in.Input); err != nil {
+			return err
 		}
 		cur, err := q.LockDraft(ctx, id)
 		if errors.Is(err, pgx.ErrNoRows) {
-			n, err := q.CountLive(ctx, actor.UserID)
-			if err != nil {
-				return err
-			}
-			if n >= MaxDrafts {
-				return ErrFull
-			}
-			row, err := q.InsertDraft(ctx, InsertDraftParams{ID: id, AuthorID: actor.UserID, TrackID: in.TrackID, Content: content})
-			revision, savedAt = int(row.Revision), row.UpdatedAt
-			return err
+			return apperr.ErrNotFound
 		} else if err != nil {
 			return err
 		}
@@ -228,6 +228,41 @@ func (s *Service) Save(ctx context.Context, actor *auth.Actor, id string, in Sav
 		return err
 	})
 	return revision, savedAt, err
+}
+
+// check lets only writers save, and returns the content checked and normalized for storing.
+func (s *Service) check(ctx context.Context, actor *auth.Actor, in *Input) ([]byte, error) {
+	if err := s.canWrite(ctx, actor); err != nil {
+		return nil, err
+	}
+	if len(in.Content) > MaxBytes {
+		return nil, apperr.Invalid("content", "This draft is too big to save")
+	}
+	var c posts.Content
+	if err := json.Unmarshal(in.Content, &c); err != nil {
+		return nil, apperr.Invalid("content", "Bad draft content")
+	}
+	if err := c.Check(); err != nil {
+		return nil, err
+	}
+	c.V = 1
+	content, _ := json.Marshal(c)
+	if in.TrackID != nil && *in.TrackID == "" {
+		in.TrackID = nil
+	}
+	return content, nil
+}
+
+// dropForeignTrack forgets a deleted or someone else's track: the editor asks for one again.
+func (s *Service) dropForeignTrack(ctx context.Context, tx pgx.Tx, userID string, in *Input) error {
+	if in.TrackID == nil {
+		return nil
+	}
+	ok, err := s.ownsTrack(ctx, tx, userID, *in.TrackID)
+	if err == nil && !ok {
+		in.TrackID = nil
+	}
+	return err
 }
 
 // canWrite: only people who finished onboarding write drafts.
@@ -273,18 +308,14 @@ func (s *Service) Restore(ctx context.Context, actor *auth.Actor, id string) err
 	})
 }
 
-// Discard deletes a draft for good. It works on a draft whose first save hasn't arrived yet, so that
-// save gets 410 instead of bringing it back.
+// Discard deletes a draft for good. Its row stays, emptied, so a late save gets 410.
 func (s *Service) Discard(ctx context.Context, actor *auth.Actor, id string) error {
 	if actor == nil {
 		return apperr.ErrForbidden
 	}
-	if !ValidID(id) {
-		return apperr.ErrNotFound
-	}
 	n, err := s.q.DiscardDraft(ctx, DiscardDraftParams{ID: id, AuthorID: actor.UserID})
 	if err == nil && n == 0 {
-		return apperr.ErrConflict // posted or someone else's: nothing to discard
+		return apperr.ErrConflict // posted, unknown or someone else's: nothing to discard
 	}
 	return err
 }
@@ -339,17 +370,4 @@ func (s *Service) Post(ctx context.Context, actor *auth.Actor, id string, revisi
 // Cleanup is the scheduled sweep of old trash, discarded and posted rows, and empty drafts.
 func (s *Service) Cleanup(ctx context.Context) (int64, error) {
 	return s.q.DeleteOld(ctx)
-}
-
-// ValidID checks an id made by the browser: a ULID, 26 upper-case characters.
-func ValidID(id string) bool {
-	if len(id) != 26 {
-		return false
-	}
-	for _, r := range id {
-		if !strings.ContainsRune("0123456789ABCDEFGHJKMNPQRSTVWXYZ", r) {
-			return false
-		}
-	}
-	return true
 }

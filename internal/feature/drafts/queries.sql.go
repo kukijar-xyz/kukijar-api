@@ -39,9 +39,8 @@ func (q *Queries) DeleteOld(ctx context.Context) (int64, error) {
 }
 
 const discardDraft = `-- name: DiscardDraft :execrows
-INSERT INTO drafts (id, author_id, content, status, deleted_at) VALUES ($1, $2, '{"v":1,"chunks":[]}', 'discarded', now())
-ON CONFLICT (id) DO UPDATE SET status = 'discarded', content = excluded.content, deleted_at = now()
-WHERE drafts.author_id = excluded.author_id AND drafts.status IN ('editing', 'discarded')
+UPDATE drafts SET status = 'discarded', content = '{"v":1,"chunks":[]}', deleted_at = now()
+WHERE id = $1 AND author_id = $2 AND status IN ('editing', 'discarded')
 `
 
 type DiscardDraftParams struct {
@@ -49,7 +48,6 @@ type DiscardDraftParams struct {
 	AuthorID string
 }
 
-// Also makes a tombstone for a draft whose first save hasn't landed yet, so that save can't create it.
 func (q *Queries) DiscardDraft(ctx context.Context, arg DiscardDraftParams) (int64, error) {
 	result, err := q.db.Exec(ctx, discardDraft, arg.ID, arg.AuthorID)
 	if err != nil {
@@ -82,7 +80,6 @@ func (q *Queries) GetDraft(ctx context.Context, id string) (Draft, error) {
 
 const insertDraft = `-- name: InsertDraft :one
 INSERT INTO drafts (id, author_id, track_id, content) VALUES ($1, $2, $3, $4)
-ON CONFLICT (id) DO NOTHING
 RETURNING revision, updated_at
 `
 

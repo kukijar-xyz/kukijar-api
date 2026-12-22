@@ -11,6 +11,7 @@ import (
 // Drafts are the same rows the web editor saves, so a kuki started on one device goes on on another.
 func (s *Server) draftRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/drafts", s.draftList)
+	mux.HandleFunc("POST /api/v1/drafts", s.draftCreate)
 	mux.HandleFunc("GET /api/v1/drafts/{id}", s.draftGet)
 	mux.HandleFunc("PUT /api/v1/drafts/{id}", s.draftSave)
 	mux.HandleFunc("DELETE /api/v1/drafts/{id}", s.noContent(s.Drafts.Trash))
@@ -60,7 +61,29 @@ func (s *Server) draftGet(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, DraftView{d.ID, d.TrackID, d.Content, d.Revision, d.Status, d.PostID, images})
 }
 
-// draftSave creates (base_revision 0) or updates a draft; the app makes the id, a ULID.
+// draftCreate starts a draft; the server makes its id. The app never retries it on its own.
+func (s *Server) draftCreate(w http.ResponseWriter, r *http.Request) {
+	if s.me(w, r) == nil {
+		return
+	}
+	var in drafts.Input
+	if err := decode(w, r, &in); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	id, rev, at, err := s.Drafts.Create(r.Context(), actor(r), in)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, struct {
+		ID       string    `json:"id"`
+		Revision int       `json:"revision"`
+		SavedAt  time.Time `json:"saved_at"`
+	}{id, rev, at})
+}
+
+// draftSave updates a draft made with draftCreate.
 func (s *Server) draftSave(w http.ResponseWriter, r *http.Request) {
 	if s.me(w, r) == nil {
 		return
