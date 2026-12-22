@@ -125,6 +125,7 @@ func TestOpenAPIResponseFields(t *testing.T) {
 		}
 		return out
 	}
+	checking := map[reflect.Type]bool{}
 	var check func(string, map[string]any, reflect.Type)
 	check = func(path string, schema map[string]any, typ reflect.Type) {
 		if typ.Kind() == reflect.Pointer {
@@ -136,9 +137,11 @@ func TestOpenAPIResponseFields(t *testing.T) {
 			}
 			return
 		}
-		if typ.Kind() != reflect.Struct || typ.PkgPath() == "time" {
-			return
+		if typ.Kind() != reflect.Struct || typ.PkgPath() == "time" || checking[typ] {
+			return // a type already being checked (Comment.replies) was checked once
 		}
+		checking[typ] = true
+		defer delete(checking, typ)
 		props, fs := properties(schema), fields(typ)
 		for name, ft := range fs {
 			prop, ok := props[name].(map[string]any)
@@ -161,6 +164,7 @@ func TestOpenAPIResponseFields(t *testing.T) {
 		"Profile": Profile{}, "Kind": Kind{}, "Reactions": Reactions{}, "Card": Card{},
 		"CardPage": Page[Card]{}, "Thread": Thread{}, "Draft": DraftView{}, "Roadmap": Roadmap{},
 		"Read": Read{}, "ReadItem": ReadItem{}, "Chapter": Chapter{}, "ReadPage": ReadPage{},
+		"Comment": Comment{}, "CommentPage": CommentPage{}, "ReplyPage": Page[Comment]{},
 	} {
 		check(name, doc.Components.Schemas[name], reflect.TypeOf(value))
 	}

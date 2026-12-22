@@ -62,4 +62,5 @@ type User struct {
 	Theme               string
 	TrustWeek           pgtype.Date
 	NotifyBookClubs     bool
+	NotifyComments      bool
 }

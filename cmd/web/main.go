@@ -17,6 +17,7 @@ import (
 
 	"github.com/orkhan-huseyn/kukijar/internal/adapter/api"
 	"github.com/orkhan-huseyn/kukijar/internal/feature/clubs"
+	"github.com/orkhan-huseyn/kukijar/internal/feature/comments"
 	"github.com/orkhan-huseyn/kukijar/internal/feature/discover"
 	"github.com/orkhan-huseyn/kukijar/internal/feature/drafts"
 	"github.com/orkhan-huseyn/kukijar/internal/feature/feed"
@@ -103,6 +104,7 @@ func run() error {
 		}
 		deps.Posts = posts.NewService(pool, deps.Users, markdown.New(storage.PublicPrefix))
 		deps.Media = media.NewService(pool, store, deps.Users)
+		deps.Comments = comments.NewService(pool, deps.Posts)
 		deps.Clubs = clubs.NewService(pool)
 		deps.Follows = follows.NewService(pool)
 		deps.Feed = feed.NewService(pool)

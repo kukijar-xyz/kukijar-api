@@ -292,6 +292,35 @@ sql:
             go_type: { type: string, pointer: true }
   - engine: postgresql
     schema: migrations
+    queries: internal/feature/comments/queries.sql
+    gen:
+      go:
+        package: comments
+        out: internal/feature/comments
+        output_db_file_name: store_db.go
+        output_models_file_name: store_models.go
+        output_querier_file_name: store_querier.go
+        sql_package: pgx/v5
+        omit_unused_structs: true
+        emit_methods_with_db_argument: false
+        overrides:
+          - db_type: citext
+            go_type: string
+          - db_type: uuid
+            go_type: string
+          - db_type: timestamptz
+            go_type: time.Time
+          - db_type: uuid
+            nullable: true
+            go_type: { type: string, pointer: true }
+          - db_type: timestamptz
+            nullable: true
+            go_type: { import: time, type: Time, pointer: true }
+          - db_type: text
+            nullable: true
+            go_type: { type: string, pointer: true }
+  - engine: postgresql
+    schema: migrations
     queries: internal/feature/notifications/queries.sql
     gen:
       go:

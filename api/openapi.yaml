@@ -54,6 +54,7 @@ tags:
   - name: Drafts
   - name: Roadmaps
   - name: Reads
+  - name: Comments
 
 paths:
   /healthz:
@@ -501,6 +502,94 @@ paths:
         "200": { $ref: "#/components/responses/Saved" }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
+
+  /api/v1/posts/{id}/comments:
+    parameters: [{ $ref: "#/components/parameters/postId" }]
+    get:
+      tags: [Comments]
+      summary: Comments on a kuki
+      description: >-
+        20 comments a page, oldest first, each with its last 2 replies. Comments that were deleted but still have replies
+        come as placeholders. With ?comment=, the answer also has that comment's thread as linked, or linked_gone.
+        The linked thread is in the pages too; the app leaves it out there.
+      security: [{}, { bearer: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/cursor" }
+        - { name: comment, in: query, schema: { type: string }, description: "A comment id from a ?comment= link." }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CommentPage" } } } }
+        "404": { $ref: "#/components/responses/Error" }
+    post:
+      tags: [Comments]
+      summary: Write a comment, or a reply with parent_id
+      description: >-
+        A reply's parent must be a comment (not a reply) on the same kuki. Content is one chunk with text, code,
+        picture and formula blocks, up to 1,000 characters and 1 picture with a description. Probation is fine; there is no daily limit.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [content]
+              additionalProperties: false
+              properties:
+                content: { $ref: "#/components/schemas/ChunkContent" }
+                parent_id: { type: [string, "null"] }
+      responses:
+        "201": { description: Written, content: { application/json: { schema: { $ref: "#/components/schemas/Comment" } } } }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+
+  /api/v1/comments/{id}/replies:
+    parameters: [{ $ref: "#/components/parameters/commentId" }]
+    get:
+      tags: [Comments]
+      summary: Earlier replies of a comment
+      description: >-
+        "Show earlier replies": up to 20 replies older than ?cursor=, oldest first. Pass the oldest reply the app shows as
+        cursor; then pass next. 404 for a reply's id.
+      security: [{}, { bearer: [] }]
+      parameters:
+        - { name: cursor, in: query, schema: { type: string }, description: "The oldest reply shown, or the previous page's next." }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ReplyPage" } } } }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /api/v1/comments/{id}:
+    parameters: [{ $ref: "#/components/parameters/commentId" }]
+    put:
+      tags: [Comments]
+      summary: Edit an own comment
+      description: The comment shows as edited. Same content rules as writing one. A placeholder answers 422.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [content]
+              additionalProperties: false
+              properties: { content: { $ref: "#/components/schemas/ChunkContent" } }
+      responses:
+        "200": { description: Saved, content: { application/json: { schema: { $ref: "#/components/schemas/Comment" } } } }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+    delete:
+      tags: [Comments]
+      summary: Delete an own comment, or remove one from an own kuki
+      description: >-
+        The author deletes; the kuki's author removes. The content is erased. A comment with replies stays as a
+        placeholder; the last reply going takes an empty placeholder with it.
+      responses:
+        "204": { description: Gone }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
 
   /api/v1/images:
     post:
@@ -1411,6 +1500,7 @@ components:
   parameters:
     cursor: { name: cursor, in: query, schema: { type: string }, description: The previous page's next. }
     postId: { name: id, in: path, required: true, schema: { type: string } }
+    commentId: { name: id, in: path, required: true, schema: { type: string } }
     draftId: { name: id, in: path, required: true, schema: { type: string, pattern: "^[0-9A-HJKMNP-TV-Z]{26}$" }, description: The ULID POST /api/v1/drafts returned. }
     trackId: { name: id, in: path, required: true, schema: { type: string } }
     handle: { name: handle, in: path, required: true, schema: { type: string } }
@@ -1651,6 +1741,39 @@ components:
         top: { type: array, maxItems: 3, items: { $ref: "#/components/schemas/Kind" } }
         summary: { type: string, description: 'e.g. "Mostly sweet"; empty with no reactions.' }
         mine: { type: [string, "null"], description: The viewer's reaction kind. }
+
+    Comment:
+      type: object
+      description: A comment or reply. A placeholder (state deleted or removed) has no author, html, content or actions.
+      properties:
+        id: { type: string }
+        parent_id: { type: [string, "null"], description: Null on a comment; the comment's id on a reply. }
+        state: { type: string, enum: [live, deleted, removed] }
+        author: { oneOf: [{ $ref: "#/components/schemas/Person" }, { type: "null" }], description: Null on a placeholder. }
+        kuki_author: { type: boolean, description: The author also wrote the kuki. Shows the Author badge. }
+        html: { type: string, description: Sanitized HTML, as for kuki chunks. Empty on a placeholder. }
+        content: { $ref: "#/components/schemas/ChunkContent", description: Only when the viewer can edit, to fill the edit box. }
+        image_urls: { type: object, additionalProperties: { type: string }, description: With content. Picture id to its /media/ path. }
+        mentions: { type: array, items: { type: string }, description: Lower-cased handles in the text that are real members. Link only these. }
+        edited: { type: boolean }
+        created_at: { type: string, format: date-time }
+        actions: { type: array, items: { type: string, enum: [edit, delete, remove] }, description: What the viewer can do. Copy link is always there. }
+        replies: { type: array, items: { $ref: "#/components/schemas/Comment" }, description: On a comment, its last 2 replies (or, when linked to a reply, the replies from it on). Empty on a reply. }
+        earlier: { type: boolean, description: True when older replies exist; show "Show earlier replies". }
+
+    CommentPage:
+      type: object
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/Comment" } }
+        next: { type: string }
+        linked: { $ref: "#/components/schemas/Comment", description: "With ?comment=: that comment's thread." }
+        linked_gone: { type: boolean, description: "With ?comment=: the comment is no longer here." }
+
+    ReplyPage:
+      type: object
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/Comment" } }
+        next: { type: string }
 
     Card:
       type: object

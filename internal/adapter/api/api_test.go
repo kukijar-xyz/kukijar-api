@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/orkhan-huseyn/kukijar/internal/feature/clubs"
+	"github.com/orkhan-huseyn/kukijar/internal/feature/comments"
 	"github.com/orkhan-huseyn/kukijar/internal/feature/discover"
 	"github.com/orkhan-huseyn/kukijar/internal/feature/drafts"
 	"github.com/orkhan-huseyn/kukijar/internal/feature/feed"
@@ -81,7 +82,8 @@ func newAPI(t *testing.T) (client, *auth.Verifier, *pgxpool.Pool) {
 		Posts: ps, Follows: follows.NewService(pool), Feed: feed.NewService(pool),
 		Reactions: reactions.NewService(pool, us), Saves: saves.NewService(pool, us), Discover: discover.NewService(pool),
 		Notifications: notifications.NewService(pool), Drafts: drafts.NewService(pool, us, ps),
-		Roadmaps: roadmaps.NewService(pool, markdown.NewStep()), Clubs: clubs.NewService(pool), Media: media.NewService(pool, nopStore{}, us)})
+		Roadmaps: roadmaps.NewService(pool, markdown.NewStep()), Clubs: clubs.NewService(pool), Media: media.NewService(pool, nopStore{}, us),
+		Comments: comments.NewService(pool, ps)})
 	return client{t, h}, v, pool
 }
 

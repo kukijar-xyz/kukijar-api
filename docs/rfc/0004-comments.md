@@ -40,6 +40,7 @@ flowchart TD
 - A reply always has a comment as its parent. It never has a reply as its parent.
 - To reply to a reply, the app adds the reply to the same thread. The text starts with `@name` of the other author.
 - The API refuses a reply to a reply (422).
+- A placeholder (a deleted comment that still has replies) can still get replies.
 
 ### 2.2 Who can do what
 
@@ -74,6 +75,7 @@ A comment is **one kuki chunk** with fewer kinds of blocks. It uses the same con
 - A comment must have text or a block. A reply that has only `@name` and nothing more is refused.
 - `@handle` can name any member. An unknown handle stays plain text.
 - A handle inside code or a formula is not a mention.
+- Signed-out writes get 401 from the API; the service itself answers 403 for no viewer, as `posts` does.
 
 ### 2.4 Order and loading
 
@@ -206,7 +208,7 @@ flowchart TD
 
 ### 4.1 Data model
 
-One goose migration, `00032_comments.sql`. It adds tables and columns. It changes no existing rows.
+One goose migration, `00033_comments.sql` (00032 was taken by the book clubs switch). It adds tables and columns. It changes no existing rows.
 
 ```mermaid
 erDiagram
@@ -297,8 +299,8 @@ All paths are under `/api/v1/`. GET works signed out. Other methods need a signe
 
 | Method and path | Does |
 |---|---|
-| `GET posts/{id}/comments?cursor=&comment=` | 20 level 1 comments, oldest first, each with its last 2 replies. With `comment`, the answer also has `linked`: that thread, or `linked_gone: true`. |
-| `GET comments/{id}/replies?cursor=` | Earlier replies of one thread, oldest first, 20 at a time. |
+| `GET posts/{id}/comments?cursor=&comment=` | 20 level 1 comments, oldest first, each with its last 2 replies. With `comment`, the answer also has `linked`: that thread, or `linked_gone: true`. A linked reply is always shown: the thread's replies start at it. The linked thread is still in the pages; the app leaves it out there. |
+| `GET comments/{id}/replies?cursor=` | Earlier replies of one thread: up to 20 older than `cursor` (the oldest reply the app shows, then `next`), oldest first. |
 | `POST posts/{id}/comments` | Body `{content, parent_id?}`. `content` is one `ChunkContent`. Writes a comment, or a reply when `parent_id` is set. 201 with the `Comment`. |
 | `PUT comments/{id}` | Body `{content}`. Author only. 200 with the `Comment`. |
 | `DELETE comments/{id}` | Author deletes, kuki author removes. 204. |
