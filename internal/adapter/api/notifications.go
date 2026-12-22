@@ -10,27 +10,29 @@ import (
 
 func (s *Server) notificationRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/notifications", s.notifications)
-	mux.HandleFunc("PUT /api/v1/notifications/settings", s.notificationSettings)
+	mux.HandleFunc("PATCH /api/v1/notifications/settings", s.notificationSettings)
 }
 
 // Notification is structured, never a sentence: the app words it from kind.
 type Notification struct {
-	ID        string     `json:"id"`
-	Kind      string     `json:"kind"` // see api/openapi.yaml
-	Actors    []Actor    `json:"actors"`
-	HasMore   bool       `json:"has_more"` // "and others"
-	PostID    string     `json:"post_id,omitempty"`
-	PostHTML  string     `json:"post_html,omitempty"` // first chunk, for the excerpt
-	PostTitle string     `json:"post_title,omitempty"`
-	Track     *NoteTrack `json:"track,omitempty"`
-	Reason    string     `json:"reason,omitempty"` // slop
-	Prompt    string     `json:"prompt,omitempty"` // new_track: open, added or dismissed
-	Reactions *Reactions `json:"reactions,omitempty"`
-	Trust     *TrustNote `json:"trust,omitempty"`   // trust_level
-	Read      *ReadRef   `json:"read,omitempty"`    // club notices
-	Chapter   int        `json:"chapter,omitempty"` // chapter_open
-	New       bool       `json:"new"`               // since the last visit
-	At        time.Time  `json:"at"`
+	ID           string     `json:"id"`
+	Kind         string     `json:"kind"` // see api/openapi.yaml
+	Actors       []Actor    `json:"actors"`
+	HasMore      bool       `json:"has_more"` // "and others"
+	PostID       string     `json:"post_id,omitempty"`
+	PostHTML     string     `json:"post_html,omitempty"` // first chunk, for the excerpt
+	PostTitle    string     `json:"post_title,omitempty"`
+	Track        *NoteTrack `json:"track,omitempty"`
+	Reason       string     `json:"reason,omitempty"` // slop
+	Prompt       string     `json:"prompt,omitempty"` // new_track: open, added or dismissed
+	Reactions    *Reactions `json:"reactions,omitempty"`
+	Trust        *TrustNote `json:"trust,omitempty"`         // trust_level
+	Read         *ReadRef   `json:"read,omitempty"`          // club notices
+	Count        *int       `json:"count,omitempty"`         // club_request: others who asked, besides actors[0]
+	Chapter      int        `json:"chapter,omitempty"`       // chapter_open
+	ChapterTitle string     `json:"chapter_title,omitempty"` // chapter_open
+	New          bool       `json:"new"`                     // since the last visit
+	At           time.Time  `json:"at"`
 }
 
 // TrustNote is a level change: the new level (1 Rebuilding, 2 Steady, 3 Trusted), whether it went up, and why.
@@ -42,8 +44,11 @@ type TrustNote struct {
 }
 
 type ReadRef struct {
-	Slug  string `json:"slug"`
-	Title string `json:"title"`
+	Slug     string  `json:"slug"`
+	Title    string  `json:"title"`
+	CoverURL *string `json:"cover_url"`           // null: the app draws a cover from the title
+	Full     *bool   `json:"full,omitempty"`      // club_request, worked out now
+	StartsOn string  `json:"starts_on,omitempty"` // club_approved
 }
 
 type Actor struct {
@@ -84,12 +89,18 @@ func (s *Server) notifications(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := NotificationPage{Page: Page[Notification]{Items: []Notification{}, Next: pg.Next},
-		Settings: Prefs{pg.Prefs.Reactions, pg.Prefs.Follows, pg.Prefs.NewTracks}}
+		Settings: Prefs(pg.Prefs)}
 	for _, it := range pg.Items {
 		n := Notification{ID: it.ID, Kind: it.Kind, Actors: []Actor{}, HasMore: it.HasMore, PostID: it.PostID, PostHTML: it.PostHTML, PostTitle: it.PostTitle,
-			Reason: it.Reason, Prompt: it.Prompt, Chapter: it.Chapter, New: it.New, At: it.When}
+			Reason: it.Reason, Prompt: it.Prompt, Chapter: it.Chapter, ChapterTitle: it.ChapterTitle, New: it.New, At: it.When}
 		if it.Club != nil {
-			n.Read = &ReadRef{it.Club.Slug, it.Club.Title}
+			n.Read = &ReadRef{Slug: it.Club.Slug, Title: it.Club.Title, CoverURL: s.mediaURL(it.Club.CoverPath)}
+			switch it.Kind {
+			case notifications.ClubRequest:
+				n.Read.Full, n.Count = &it.Club.Full, &it.Count
+			case notifications.ClubApproved:
+				n.Read.StartsOn = it.Club.StartsOn
+			}
 		}
 		for _, a := range it.Actors {
 			tr := a.Tracks
@@ -122,19 +133,25 @@ func (s *Server) notifications(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// notificationSettings sets the three switches. Invites, access and moderation notices are always on.
+// notificationSettings sets the switches sent and leaves the rest. Invites, access and moderation notices are always on.
 func (s *Server) notificationSettings(w http.ResponseWriter, r *http.Request) {
 	if s.me(w, r) == nil {
 		return
 	}
-	var in Prefs
+	var in struct {
+		Reactions *bool `json:"reactions"`
+		Follows   *bool `json:"follows"`
+		NewTracks *bool `json:"new_tracks"`
+		BookClubs *bool `json:"book_clubs"`
+	}
 	if err := decode(w, r, &in); err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	if err := s.Notifications.UpdateSettings(r.Context(), actor(r), notifications.Prefs{Reactions: in.Reactions, Follows: in.Follows, NewTracks: in.NewTracks}); err != nil {
+	p, err := s.Notifications.UpdateSettings(r.Context(), actor(r), notifications.PrefsChange(in))
+	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, in)
+	writeJSON(w, http.StatusOK, Prefs(p))
 }

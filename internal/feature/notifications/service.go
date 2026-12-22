@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/oklog/ulid/v2"
 
@@ -91,11 +92,18 @@ func Notify(ctx context.Context, tx pgx.Tx, e Event) error {
 		if !p.NotifyNewTracks {
 			return nil
 		}
+	case ClubRequest, ClubApproved, ClubRemoved:
+		if !p.NotifyBookClubs {
+			return nil
+		}
 	case Folded: // once per kuki, even if it unfolds and folds again
 		if done, err := q.Exists(ctx, ExistsParams{RecipientID: e.Recipient, Kind: Folded, PostID: &e.PostID}); err != nil || done {
 			return err
 		}
 	case ChapterOpen: // once per chapter, so a second run of the daily job sends nothing
+		if !p.NotifyBookClubs {
+			return nil
+		}
 		if done, err := q.ChapterSent(ctx, ChapterSentParams{RecipientID: e.Recipient, TrackID: &e.TrackID, Chapter: int32(e.Chapter)}); err != nil || done {
 			return err
 		}
@@ -119,7 +127,10 @@ func Notify(ctx context.Context, tx pgx.Tx, e Event) error {
 		if err == nil {
 			ids := append([]string{e.Actor}, slices.DeleteFunc(row.ActorIds, func(id string) bool { return id == e.Actor })...)
 			more := row.HasMore || len(ids) > 2
-			return q.Regroup(ctx, RegroupParams{ID: row.ID, ActorIds: ids[:min(len(ids), 3)], HasMore: more})
+			if e.Kind != ClubRequest { // a request keeps everyone who asked, for its count; a read has at most 50 members
+				ids = ids[:min(len(ids), 3)]
+			}
+			return q.Regroup(ctx, RegroupParams{ID: row.ID, ActorIds: ids, HasMore: more})
 		} else if !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
@@ -172,30 +183,37 @@ type Person struct {
 
 // Item is one row on the Notifications page: structured, never a sentence.
 type Item struct {
-	ID        string
-	Kind      string
-	Actors    []Person // up to 2 to name; HasMore adds "and others"
-	HasMore   bool
-	PostID    string
-	PostSlug  string
-	PostHTML  string // first chunk, for the excerpt
-	PostTitle string
-	Track     *Track
-	Reason    string    // Slop
-	Prompt    string    // new_track: "open", "added" or "dismissed"
-	Level     int       // trust_level: the new level, 1 to 3
-	Up        bool      // trust_level
-	Why       string    // trust_level
-	Until     time.Time // trust_level, TrustFold
-	Club      *Club     // club notices: the read
-	Chapter   int       // chapter_open
-	New       bool      // since the last visit
-	When      time.Time
+	ID           string
+	Kind         string
+	Actors       []Person // up to 2 to name; HasMore adds "and others"
+	HasMore      bool
+	PostID       string
+	PostSlug     string
+	PostHTML     string // first chunk, for the excerpt
+	PostTitle    string
+	Track        *Track
+	Reason       string    // Slop
+	Prompt       string    // new_track: "open", "added" or "dismissed"
+	Level        int       // trust_level: the new level, 1 to 3
+	Up           bool      // trust_level
+	Why          string    // trust_level
+	Until        time.Time // trust_level, TrustFold
+	Club         *Club     // club notices: the read
+	Count        int       // club_request: how many others asked, besides the first actor
+	Chapter      int       // chapter_open
+	ChapterTitle string    // chapter_open
+	New          bool      // since the last visit
+	When         time.Time
 }
 
 type Track struct{ ID, Title, Slug, Handle string }
 
-type Club struct{ Slug, Title string }
+type Club struct {
+	Slug, Title string
+	CoverPath   *string
+	StartsOn    string // YYYY-MM-DD
+	Full        bool   // now, not when the notice was made
+}
 
 type chapterData struct {
 	Chapter int `json:"chapter"`
@@ -215,7 +233,10 @@ type Page struct {
 	SeenAt time.Time // the database's time before listing: pass it to MarkSeen
 }
 
-type Prefs struct{ Reactions, Follows, NewTracks bool }
+type Prefs struct{ Reactions, Follows, NewTracks, BookClubs bool }
+
+// PrefsChange sets the switches that aren't nil.
+type PrefsChange struct{ Reactions, Follows, NewTracks, BookClubs *bool }
 
 const pageSize = 30
 
@@ -240,7 +261,7 @@ func (s *Service) List(ctx context.Context, actor *auth.Actor, cursor string) (*
 	if err != nil {
 		return nil, err
 	}
-	out := &Page{Prefs: Prefs{p.NotifyReactions, p.NotifyFollows, p.NotifyNewTracks}, SeenAt: p.Now}
+	out := &Page{Prefs: Prefs{p.NotifyReactions, p.NotifyFollows, p.NotifyNewTracks, p.NotifyBookClubs}, SeenAt: p.Now}
 	if len(rows) > pageSize {
 		rows = rows[:pageSize]
 		last := rows[len(rows)-1]
@@ -270,7 +291,10 @@ func (s *Service) List(ctx context.Context, actor *auth.Actor, cursor string) (*
 			it.Track = &Track{ID: r.TrackID, Title: r.TrackTitle, Slug: r.TrackSlug, Handle: r.TrackHandle}
 		}
 		if r.ClubSlug != "" {
-			it.Club = &Club{Slug: r.ClubSlug, Title: r.ClubTitle}
+			it.Club = &Club{Slug: r.ClubSlug, Title: r.ClubTitle, CoverPath: r.ClubCoverPath, StartsOn: r.ClubStartsOn, Full: r.ClubFull}
+		}
+		if r.Kind == ClubRequest {
+			it.Count = max(len(r.ActorIds)-1, 0)
 		}
 		if r.Kind == NewTrack {
 			switch {
@@ -292,7 +316,7 @@ func (s *Service) List(ctx context.Context, actor *auth.Actor, cursor string) (*
 		if r.Kind == ChapterOpen {
 			var d chapterData
 			json.Unmarshal(r.Data, &d)
-			it.Chapter = d.Chapter
+			it.Chapter, it.ChapterTitle = d.Chapter, r.ChapterTitle
 		}
 		if r.Kind == TrustLevel {
 			var d trustData
@@ -342,12 +366,20 @@ func (s *Service) MarkSeen(ctx context.Context, actor *auth.Actor, at time.Time)
 	return s.q.MarkSeen(ctx, MarkSeenParams{ID: actor.UserID, NotificationsSeenAt: at})
 }
 
-// UpdateSettings sets the three switches. Invites, access and moderation notices are always on.
-func (s *Service) UpdateSettings(ctx context.Context, actor *auth.Actor, p Prefs) error {
+// UpdateSettings sets the switches given and returns all of them. Invites, access and moderation notices are always on.
+func (s *Service) UpdateSettings(ctx context.Context, actor *auth.Actor, c PrefsChange) (Prefs, error) {
 	if actor == nil {
-		return apperr.ErrForbidden
+		return Prefs{}, apperr.ErrForbidden
 	}
-	return s.q.SetPrefs(ctx, SetPrefsParams{ID: actor.UserID, NotifyReactions: p.Reactions, NotifyFollows: p.Follows, NotifyNewTracks: p.NewTracks})
+	opt := func(b *bool) pgtype.Bool {
+		if b == nil {
+			return pgtype.Bool{}
+		}
+		return pgtype.Bool{Bool: *b, Valid: true}
+	}
+	p, err := s.q.SetPrefs(ctx, SetPrefsParams{ID: actor.UserID, Reactions: opt(c.Reactions), Follows: opt(c.Follows),
+		NewTracks: opt(c.NewTracks), BookClubs: opt(c.BookClubs)})
+	return Prefs{p.NotifyReactions, p.NotifyFollows, p.NotifyNewTracks, p.NotifyBookClubs}, err
 }
 
 // Prune deletes notifications older than the cutoff (the cron passes 90 days).

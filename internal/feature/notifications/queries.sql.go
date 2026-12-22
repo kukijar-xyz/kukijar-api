@@ -8,6 +8,8 @@ package notifications
 import (
 	"context"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const actors = `-- name: Actors :many
@@ -146,7 +148,10 @@ SELECT n.id, n.kind, n.actor_ids, n.has_more, n.post_id, n.data, n.updated_at,
        COALESCE(t.id, '')::text AS track_id, COALESCE(t.title, '')::text AS track_title,
        COALESCE(t.slug, '')::text AS track_slug, COALESCE(o.handle, '')::text AS track_handle,
        fp.dismissed_at AS prompt_dismissed_at,
-       COALESCE(cl.slug, '')::text AS club_slug, COALESCE(cl.title, '')::text AS club_title,
+       COALESCE(cl.slug, '')::text AS club_slug, COALESCE(cl.title, '')::text AS club_title, cl.cover_path AS club_cover_path,
+       COALESCE(to_char(cl.starts_on, 'YYYY-MM-DD'), '')::text AS club_starts_on,
+       COALESCE((SELECT count(*) FROM club_members m WHERE m.club_id = cl.id) >= cl.cap, false)::bool AS club_full,
+       COALESCE((SELECT ch.title FROM club_chapters ch WHERE ch.club_id = cl.id AND ch.position = (n.data->>'chapter')::int), '')::text AS chapter_title,
        EXISTS (SELECT 1 FROM follows f WHERE f.follower_id = n.recipient_id AND f.author_id = t.owner_id
                AND (f.track_id IS NULL OR f.track_id = t.id)) AS track_followed
 FROM notifications n
@@ -187,6 +192,10 @@ type ListRow struct {
 	PromptDismissedAt *time.Time
 	ClubSlug          string
 	ClubTitle         string
+	ClubCoverPath     *string
+	ClubStartsOn      string
+	ClubFull          bool
+	ChapterTitle      string
 	TrackFollowed     bool
 }
 
@@ -222,6 +231,10 @@ func (q *Queries) List(ctx context.Context, arg ListParams) ([]ListRow, error) {
 			&i.PromptDismissedAt,
 			&i.ClubSlug,
 			&i.ClubTitle,
+			&i.ClubCoverPath,
+			&i.ClubStartsOn,
+			&i.ClubFull,
+			&i.ChapterTitle,
 			&i.TrackFollowed,
 		); err != nil {
 			return nil, err
@@ -249,7 +262,7 @@ func (q *Queries) MarkSeen(ctx context.Context, arg MarkSeenParams) error {
 }
 
 const prefs = `-- name: Prefs :one
-SELECT notifications_seen_at, notify_reactions, notify_follows, notify_new_tracks, now()::timestamptz AS now FROM users WHERE id = $1
+SELECT notifications_seen_at, notify_reactions, notify_follows, notify_new_tracks, notify_book_clubs, now()::timestamptz AS now FROM users WHERE id = $1
 `
 
 type PrefsRow struct {
@@ -257,6 +270,7 @@ type PrefsRow struct {
 	NotifyReactions     bool
 	NotifyFollows       bool
 	NotifyNewTracks     bool
+	NotifyBookClubs     bool
 	Now                 time.Time
 }
 
@@ -269,6 +283,7 @@ func (q *Queries) Prefs(ctx context.Context, id string) (PrefsRow, error) {
 		&i.NotifyReactions,
 		&i.NotifyFollows,
 		&i.NotifyNewTracks,
+		&i.NotifyBookClubs,
 		&i.Now,
 	)
 	return i, err
@@ -324,25 +339,47 @@ func (q *Queries) RemoveActor(ctx context.Context, arg RemoveActorParams) error 
 	return err
 }
 
-const setPrefs = `-- name: SetPrefs :exec
-UPDATE users SET notify_reactions = $2, notify_follows = $3, notify_new_tracks = $4 WHERE id = $1
+const setPrefs = `-- name: SetPrefs :one
+UPDATE users SET notify_reactions = COALESCE($2, notify_reactions),
+                 notify_follows = COALESCE($3, notify_follows),
+                 notify_new_tracks = COALESCE($4, notify_new_tracks),
+                 notify_book_clubs = COALESCE($5, notify_book_clubs)
+WHERE id = $1
+RETURNING notify_reactions, notify_follows, notify_new_tracks, notify_book_clubs
 `
 
 type SetPrefsParams struct {
-	ID              string
+	ID        string
+	Reactions pgtype.Bool
+	Follows   pgtype.Bool
+	NewTracks pgtype.Bool
+	BookClubs pgtype.Bool
+}
+
+type SetPrefsRow struct {
 	NotifyReactions bool
 	NotifyFollows   bool
 	NotifyNewTracks bool
+	NotifyBookClubs bool
 }
 
-func (q *Queries) SetPrefs(ctx context.Context, arg SetPrefsParams) error {
-	_, err := q.db.Exec(ctx, setPrefs,
+// A switch left NULL keeps its value.
+func (q *Queries) SetPrefs(ctx context.Context, arg SetPrefsParams) (SetPrefsRow, error) {
+	row := q.db.QueryRow(ctx, setPrefs,
 		arg.ID,
-		arg.NotifyReactions,
-		arg.NotifyFollows,
-		arg.NotifyNewTracks,
+		arg.Reactions,
+		arg.Follows,
+		arg.NewTracks,
+		arg.BookClubs,
 	)
-	return err
+	var i SetPrefsRow
+	err := row.Scan(
+		&i.NotifyReactions,
+		&i.NotifyFollows,
+		&i.NotifyNewTracks,
+		&i.NotifyBookClubs,
+	)
+	return i, err
 }
 
 const tracksOf = `-- name: TracksOf :many

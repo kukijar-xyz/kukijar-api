@@ -740,15 +740,15 @@ paths:
         "403": { $ref: "#/components/responses/Error" }
 
   /api/v1/notifications/settings:
-    put:
+    patch:
       tags: [Notifications]
-      summary: Set the three switches
-      description: Invites, access and moderation notices are always on.
+      summary: Set some of the switches
+      description: Changes only the switches sent and returns all of them. Invites, access and moderation notices are always on.
       requestBody:
         required: true
         content: { application/json: { schema: { $ref: "#/components/schemas/NotificationSettings" } } }
       responses:
-        "200": { description: Saved, content: { application/json: { schema: { $ref: "#/components/schemas/NotificationSettings" } } } }
+        "200": { description: All the switches, saved, content: { application/json: { schema: { $ref: "#/components/schemas/NotificationSettings" } } } }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
 
@@ -1531,6 +1531,7 @@ components:
         reactions: { type: boolean }
         follows: { type: boolean }
         new_tracks: { type: boolean }
+        book_clubs: { type: boolean, default: true, description: "Book club notices: club_request, club_approved, club_removed and chapter_open." }
 
     TrackRef:
       type: object
@@ -1747,7 +1748,7 @@ components:
         kind:
           type: string
           enum: [reaction, follow, new_track, invite_accepted, slop, folded, probation_ended, trust_level, posting_open, club_request, club_approved, club_removed, chapter_open]
-          description: "club_request goes to the host; club_approved, club_removed and chapter_open to a member. track is the recipient's club track."
+          description: "club_request goes to the host; club_approved, club_removed and chapter_open to a member. track is the recipient's club track. On club_approved actors is [the host who approved]."
         actors:
           type: array
           maxItems: 2
@@ -1782,8 +1783,15 @@ components:
         read:
           type: object
           description: Club notices only. The read, for GET /api/v1/reads/{slug}.
-          properties: { slug: { type: string }, title: { type: string } }
+          properties:
+            slug: { type: string }
+            title: { type: string }
+            cover_url: { type: [string, "null"], format: uri, description: Same as Read.cover_url. }
+            full: { type: boolean, description: club_request only. Whether the read is full now. }
+            starts_on: { type: string, format: date, description: club_approved only. Same as Read.starts_on. }
+        count: { type: integer, description: "club_request only. How many other people asked to join, besides actors[0]." }
         chapter: { type: integer, description: chapter_open only. The chapter that opened. }
+        chapter_title: { type: string, description: chapter_open only. The title of the chapter that opened. }
         new: { type: boolean, description: Since the last visit. }
         at: { type: string, format: date-time }
 

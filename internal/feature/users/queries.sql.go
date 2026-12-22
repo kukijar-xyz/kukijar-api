@@ -65,7 +65,7 @@ func (q *Queries) CreateInvite(ctx context.Context, arg CreateInviteParams) (Inv
 const createUser = `-- name: CreateUser :one
 INSERT INTO users (id, handle, display_name, color)
 VALUES ($1, $2, $3, $4)
-RETURNING id, handle, display_name, bio, color, invited_by, trust, probation, invites_left, is_moderator, created_at, avatar_path, probation_ended_at, notifications_seen_at, notify_reactions, notify_follows, notify_new_tracks, theme, trust_week
+RETURNING id, handle, display_name, bio, color, invited_by, trust, probation, invites_left, is_moderator, created_at, avatar_path, probation_ended_at, notifications_seen_at, notify_reactions, notify_follows, notify_new_tracks, theme, trust_week, notify_book_clubs
 `
 
 type CreateUserParams struct {
@@ -103,6 +103,7 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 		&i.NotifyNewTracks,
 		&i.Theme,
 		&i.TrustWeek,
+		&i.NotifyBookClubs,
 	)
 	return i, err
 }
@@ -121,7 +122,7 @@ func (q *Queries) EndProbation(ctx context.Context, id string) (int64, error) {
 }
 
 const getInvite = `-- name: GetInvite :one
-SELECT invites.code, invites.created_by, invites.note, invites.used_by, invites.created_at, invites.expires_at, invites.used_at, invites.for_name, invites.cancelled_at, invites.returned_at, users.id, users.handle, users.display_name, users.bio, users.color, users.invited_by, users.trust, users.probation, users.invites_left, users.is_moderator, users.created_at, users.avatar_path, users.probation_ended_at, users.notifications_seen_at, users.notify_reactions, users.notify_follows, users.notify_new_tracks, users.theme, users.trust_week
+SELECT invites.code, invites.created_by, invites.note, invites.used_by, invites.created_at, invites.expires_at, invites.used_at, invites.for_name, invites.cancelled_at, invites.returned_at, users.id, users.handle, users.display_name, users.bio, users.color, users.invited_by, users.trust, users.probation, users.invites_left, users.is_moderator, users.created_at, users.avatar_path, users.probation_ended_at, users.notifications_seen_at, users.notify_reactions, users.notify_follows, users.notify_new_tracks, users.theme, users.trust_week, users.notify_book_clubs
 FROM invites JOIN users ON users.id = invites.created_by
 WHERE invites.code = $1
 `
@@ -164,12 +165,13 @@ func (q *Queries) GetInvite(ctx context.Context, code string) (GetInviteRow, err
 		&i.User.NotifyNewTracks,
 		&i.User.Theme,
 		&i.User.TrustWeek,
+		&i.User.NotifyBookClubs,
 	)
 	return i, err
 }
 
 const getUser = `-- name: GetUser :one
-SELECT id, handle, display_name, bio, color, invited_by, trust, probation, invites_left, is_moderator, created_at, avatar_path, probation_ended_at, notifications_seen_at, notify_reactions, notify_follows, notify_new_tracks, theme, trust_week FROM users WHERE id = $1
+SELECT id, handle, display_name, bio, color, invited_by, trust, probation, invites_left, is_moderator, created_at, avatar_path, probation_ended_at, notifications_seen_at, notify_reactions, notify_follows, notify_new_tracks, theme, trust_week, notify_book_clubs FROM users WHERE id = $1
 `
 
 func (q *Queries) GetUser(ctx context.Context, id string) (User, error) {
@@ -195,12 +197,13 @@ func (q *Queries) GetUser(ctx context.Context, id string) (User, error) {
 		&i.NotifyNewTracks,
 		&i.Theme,
 		&i.TrustWeek,
+		&i.NotifyBookClubs,
 	)
 	return i, err
 }
 
 const getUserByHandle = `-- name: GetUserByHandle :one
-SELECT id, handle, display_name, bio, color, invited_by, trust, probation, invites_left, is_moderator, created_at, avatar_path, probation_ended_at, notifications_seen_at, notify_reactions, notify_follows, notify_new_tracks, theme, trust_week FROM users WHERE handle = $1
+SELECT id, handle, display_name, bio, color, invited_by, trust, probation, invites_left, is_moderator, created_at, avatar_path, probation_ended_at, notifications_seen_at, notify_reactions, notify_follows, notify_new_tracks, theme, trust_week, notify_book_clubs FROM users WHERE handle = $1
 `
 
 func (q *Queries) GetUserByHandle(ctx context.Context, handle string) (User, error) {
@@ -226,6 +229,7 @@ func (q *Queries) GetUserByHandle(ctx context.Context, handle string) (User, err
 		&i.NotifyNewTracks,
 		&i.Theme,
 		&i.TrustWeek,
+		&i.NotifyBookClubs,
 	)
 	return i, err
 }
@@ -497,7 +501,7 @@ func (q *Queries) SpendInvite(ctx context.Context, id string) (int64, error) {
 }
 
 const updateProfile = `-- name: UpdateProfile :one
-UPDATE users SET display_name = $2, bio = $3, color = $4 WHERE id = $1 RETURNING id, handle, display_name, bio, color, invited_by, trust, probation, invites_left, is_moderator, created_at, avatar_path, probation_ended_at, notifications_seen_at, notify_reactions, notify_follows, notify_new_tracks, theme, trust_week
+UPDATE users SET display_name = $2, bio = $3, color = $4 WHERE id = $1 RETURNING id, handle, display_name, bio, color, invited_by, trust, probation, invites_left, is_moderator, created_at, avatar_path, probation_ended_at, notifications_seen_at, notify_reactions, notify_follows, notify_new_tracks, theme, trust_week, notify_book_clubs
 `
 
 type UpdateProfileParams struct {
@@ -535,6 +539,7 @@ func (q *Queries) UpdateProfile(ctx context.Context, arg UpdateProfileParams) (U
 		&i.NotifyNewTracks,
 		&i.Theme,
 		&i.TrustWeek,
+		&i.NotifyBookClubs,
 	)
 	return i, err
 }
