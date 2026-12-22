@@ -14,11 +14,11 @@ import (
 )
 
 func TestSummarize(t *testing.T) {
-	got := summarize(map[string]float32{"insight": 1, "sweet": 2.5, "learned": 1, "curious": 0.3})
+	got := Summarize(map[string]float32{"insight": 1, "sweet": 2.5, "learned": 1, "curious": 0.3})
 	if len(got.Top) != 3 || got.Top[0].ID != "sweet" || got.Top[1].ID != "insight" || got.Top[2].ID != "learned" || got.Text != "Mostly sweet" {
 		t.Fatalf("summary: %+v", got)
 	}
-	if empty := summarize(map[string]float32{}); empty.Text != "" || len(empty.Top) != 0 {
+	if empty := Summarize(map[string]float32{}); empty.Text != "" || len(empty.Top) != 0 {
 		t.Fatalf("empty: %+v", empty)
 	}
 }

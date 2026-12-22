@@ -245,7 +245,7 @@ func (s *Service) Summaries(ctx context.Context, actor *auth.Actor, postIDs []st
 		weights[r.PostID][r.Kind] = r.Weight
 	}
 	for id, w := range weights {
-		out[id] = summarize(w)
+		out[id] = Summarize(w)
 	}
 	if actor != nil {
 		mine, err := s.q.Mine(ctx, MineParams{UserID: actor.UserID, PostIds: postIDs})
@@ -262,7 +262,8 @@ func (s *Service) Summaries(ctx context.Context, actor *auth.Actor, postIDs []st
 	return out, nil
 }
 
-func summarize(w map[string]float32) Summary {
+// Summarize is the footer for kind → weight: the top kinds and a "Mostly …" line, never numbers.
+func Summarize(w map[string]float32) Summary {
 	var kinds []Kind
 	for _, k := range Kinds {
 		if w[k.ID] > 0 {

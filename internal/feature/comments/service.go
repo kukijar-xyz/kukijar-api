@@ -14,6 +14,7 @@ import (
 	"github.com/oklog/ulid/v2"
 
 	"github.com/orkhan-huseyn/kukijar/internal/feature/posts"
+	"github.com/orkhan-huseyn/kukijar/internal/feature/reactions"
 	"github.com/orkhan-huseyn/kukijar/internal/platform/apperr"
 	"github.com/orkhan-huseyn/kukijar/internal/platform/auth"
 )
@@ -52,6 +53,7 @@ type Comment struct {
 	Mentions   []string            // handles of real members named in the text
 	Edited     bool
 	CreatedAt  time.Time
+	Reactions  reactions.Summary
 	Actions    []string // edit, delete, remove
 	Replies    []Comment
 	Earlier    bool // older replies exist than those in Replies
@@ -382,6 +384,10 @@ func (s *Service) load(ctx context.Context, viewer *auth.Actor, ids []string) (m
 			known[h] = true
 		}
 	}
+	sums, err := s.summaries(ctx, viewer, ids)
+	if err != nil {
+		return nil, err
+	}
 	me := ""
 	if viewer != nil {
 		me = viewer.UserID
@@ -391,7 +397,7 @@ func (s *Service) load(ctx context.Context, viewer *auth.Actor, ids []string) (m
 		if r.State == "live" {
 			c.Author = &Person{ID: *r.AuthorID, Handle: r.Handle, Name: r.DisplayName, Color: r.Color, AvatarPath: r.AvatarPath}
 			c.KukiAuthor = *r.AuthorID == r.PostAuthorID
-			c.HTML, c.Edited = r.BodyHtml, r.EditedAt != nil
+			c.HTML, c.Edited, c.Reactions = r.BodyHtml, r.EditedAt != nil, sums[r.ID]
 			for _, h := range mentions(r.BodyHtml) {
 				if known[h] {
 					c.Mentions = append(c.Mentions, h)

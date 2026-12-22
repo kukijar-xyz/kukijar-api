@@ -81,3 +81,17 @@ DELETE FROM comments c WHERE c.id = $1 AND c.state <> 'live' AND NOT EXISTS (SEL
 -- name: CommentsBy :many
 -- Replies first, so a placeholder is judged after its replies are gone. Deleted kukis included.
 SELECT id, parent_id FROM comments WHERE author_id = $1 ORDER BY parent_id IS NULL, id;
+
+-- name: UpsertReaction :exec
+INSERT INTO comment_reactions (user_id, comment_id, kind) VALUES ($1, $2, $3)
+ON CONFLICT (user_id, comment_id) DO UPDATE SET kind = EXCLUDED.kind, created_at = now();
+
+-- name: DeleteReaction :exec
+DELETE FROM comment_reactions WHERE user_id = $1 AND comment_id = $2;
+
+-- name: ReactionCounts :many
+SELECT comment_id, kind, count(*)::int AS n FROM comment_reactions
+WHERE comment_id = ANY(sqlc.arg(ids)::text[]) GROUP BY comment_id, kind;
+
+-- name: MyReactions :many
+SELECT comment_id, kind FROM comment_reactions WHERE user_id = $1 AND comment_id = ANY(sqlc.arg(ids)::text[]);

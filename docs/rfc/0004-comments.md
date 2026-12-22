@@ -89,6 +89,7 @@ A comment is **one kuki chunk** with fewer kinds of blocks. It uses the same con
 - The 5 good kinds: sweet, insight, dope, curious, learned. No slop.
 - One reaction for each person on each comment. A person can change it or take it back.
 - No numbers. The API sends the same `Reactions` shape as for kukis (top kinds, "Mostly …" line, the viewer's kind).
+- Every person counts the same (no trust weight): `reactions.Summarize` gets counts as weights. A placeholder has no reactions; reacting to one answers 404.
 - A reaction on a comment sends no notification.
 
 ### 2.6 Edit, delete and remove

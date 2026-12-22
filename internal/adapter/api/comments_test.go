@@ -40,6 +40,13 @@ func TestComments(t *testing.T) {
 	}
 	c.want(200, "GET", "/api/v1/comments/"+id+"/replies", "", nil)
 
+	c.want(422, "PUT", "/api/v1/comments/"+id+"/reaction", amira, map[string]any{"kind": "slop"})
+	if rx := c.want(200, "PUT", "/api/v1/comments/"+id+"/reaction", amira, map[string]any{"kind": "sweet"}); rx["mine"] != "sweet" {
+		t.Fatalf("react: %v", rx)
+	}
+	if rx := c.want(200, "DELETE", "/api/v1/comments/"+id+"/reaction", amira, nil); rx["mine"] != nil {
+		t.Fatalf("unreact: %v", rx)
+	}
 	c.want(403, "PUT", "/api/v1/comments/"+id, amira, map[string]any{"content": chunk("not mine")})
 	if e := c.want(200, "PUT", "/api/v1/comments/"+id, tomas, map[string]any{"content": chunk("hello")}); e["edited"] != true {
 		t.Fatalf("edit: %v", e)
