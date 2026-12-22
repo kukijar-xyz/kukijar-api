@@ -96,6 +96,10 @@ func TestReads(t *testing.T) {
 	if e := c.want(403, "POST", base+"/requests", tomas, join)["error"].(map[string]any); e["message"] != "You already asked to join." {
 		t.Fatalf("asked twice: %v", e)
 	}
+	if n := items(c.want(200, "GET", "/api/v1/notifications", amira, nil), "items")[0].(map[string]any); n["kind"] != "club_request" ||
+		n["count"] != 0.0 || fmt.Sprint(n["read"]) != "map[cover_url:https://kuki.test/media/covers/00000000-0000-0000-0000-000000000001/c.jpg full:false slug:"+slug+" title:Book]" {
+		t.Fatalf("request notice: %v", n)
+	}
 	reqs := items(c.want(200, "GET", base, amira, nil), "requests")
 	if len(reqs) != 1 || reqs[0].(map[string]any)["answer"] != "To learn." {
 		t.Fatalf("requests: %v", reqs)
@@ -109,7 +113,9 @@ func TestReads(t *testing.T) {
 		t.Fatalf("approved: %v", p)
 	}
 	n := items(c.want(200, "GET", "/api/v1/notifications", tomas, nil), "items")[0].(map[string]any)
-	if n["kind"] != "club_approved" || n["read"].(map[string]any)["slug"] != slug {
+	if rd := n["read"].(map[string]any); n["kind"] != "club_approved" || rd["slug"] != slug || rd["cover_url"] != "https://kuki.test/media/covers/00000000-0000-0000-0000-000000000001/c.jpg" ||
+		rd["starts_on"] != clubs.Today().Format("2006-01-02") || rd["full"] != nil || n["count"] != nil ||
+		len(items(n, "actors")) != 1 || items(n, "actors")[0].(map[string]any)["id"] != hostID {
 		t.Fatalf("approved notice: %v", n)
 	}
 
@@ -163,8 +169,23 @@ func TestReads(t *testing.T) {
 	if p := c.want(200, "DELETE", base+"/members/"+tomasID, amira, nil); len(items(p, "people")) != 1 {
 		t.Fatalf("removed: %v", p)
 	}
-	if n := items(c.want(200, "GET", "/api/v1/notifications", tomas, nil), "items")[0].(map[string]any); n["kind"] != "club_removed" {
+	if n := items(c.want(200, "GET", "/api/v1/notifications", tomas, nil), "items")[0].(map[string]any); n["kind"] != "club_removed" ||
+		n["read"].(map[string]any)["cover_url"] != "https://kuki.test/media/covers/00000000-0000-0000-0000-000000000001/c.jpg" || n["read"].(map[string]any)["starts_on"] != nil {
 		t.Fatalf("removed notice: %v", n)
+	}
+
+	// The book clubs switch: on by default, PATCH changes only what it's sent, /me and the list show it.
+	if s := c.want(200, "GET", "/api/v1/me", tomas, nil)["notification_settings"].(map[string]any); s["book_clubs"] != true {
+		t.Fatalf("default: %v", s)
+	}
+	if s := c.want(200, "PATCH", "/api/v1/notifications/settings", tomas, map[string]bool{"book_clubs": false}); fmt.Sprint(s) != "map[book_clubs:false follows:true new_tracks:true reactions:true]" {
+		t.Fatalf("patched: %v", s)
+	}
+	if s := c.want(200, "GET", "/api/v1/notifications", tomas, nil)["settings"].(map[string]any); s["book_clubs"] != false {
+		t.Fatalf("list settings: %v", s)
+	}
+	if s := c.want(200, "GET", "/api/v1/me", tomas, nil)["notification_settings"].(map[string]any); s["book_clubs"] != false || s["reactions"] != true {
+		t.Fatalf("me settings: %v", s)
 	}
 	c.want(403, "POST", base+"/end", tomas, nil)
 	if p := c.want(200, "POST", base+"/end", amira, nil); p["ended"] != true {

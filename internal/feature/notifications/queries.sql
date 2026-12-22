@@ -1,6 +1,6 @@
 -- name: Prefs :one
 -- now is the database clock, which stamps every notification; seen times must come from it too.
-SELECT notifications_seen_at, notify_reactions, notify_follows, notify_new_tracks, now()::timestamptz AS now FROM users WHERE id = $1;
+SELECT notifications_seen_at, notify_reactions, notify_follows, notify_new_tracks, notify_book_clubs, now()::timestamptz AS now FROM users WHERE id = $1;
 
 -- name: UnseenGroup :one
 -- The recipient's still-unseen row this event joins, locked so concurrent events regroup one at a time.
@@ -30,8 +30,14 @@ SELECT EXISTS (SELECT 1 FROM notifications n JOIN users u ON u.id = n.recipient_
 -- name: MarkSeen :exec
 UPDATE users SET notifications_seen_at = $2 WHERE id = $1;
 
--- name: SetPrefs :exec
-UPDATE users SET notify_reactions = $2, notify_follows = $3, notify_new_tracks = $4 WHERE id = $1;
+-- name: SetPrefs :one
+-- A switch left NULL keeps its value.
+UPDATE users SET notify_reactions = COALESCE(sqlc.narg(reactions), notify_reactions),
+                 notify_follows = COALESCE(sqlc.narg(follows), notify_follows),
+                 notify_new_tracks = COALESCE(sqlc.narg(new_tracks), notify_new_tracks),
+                 notify_book_clubs = COALESCE(sqlc.narg(book_clubs), notify_book_clubs)
+WHERE id = $1
+RETURNING notify_reactions, notify_follows, notify_new_tracks, notify_book_clubs;
 
 -- name: Prune :execrows
 DELETE FROM notifications WHERE updated_at < $1;
@@ -42,7 +48,10 @@ SELECT n.id, n.kind, n.actor_ids, n.has_more, n.post_id, n.data, n.updated_at,
        COALESCE(t.id, '')::text AS track_id, COALESCE(t.title, '')::text AS track_title,
        COALESCE(t.slug, '')::text AS track_slug, COALESCE(o.handle, '')::text AS track_handle,
        fp.dismissed_at AS prompt_dismissed_at,
-       COALESCE(cl.slug, '')::text AS club_slug, COALESCE(cl.title, '')::text AS club_title,
+       COALESCE(cl.slug, '')::text AS club_slug, COALESCE(cl.title, '')::text AS club_title, cl.cover_path AS club_cover_path,
+       COALESCE(to_char(cl.starts_on, 'YYYY-MM-DD'), '')::text AS club_starts_on,
+       COALESCE((SELECT count(*) FROM club_members m WHERE m.club_id = cl.id) >= cl.cap, false)::bool AS club_full,
+       COALESCE((SELECT ch.title FROM club_chapters ch WHERE ch.club_id = cl.id AND ch.position = (n.data->>'chapter')::int), '')::text AS chapter_title,
        EXISTS (SELECT 1 FROM follows f WHERE f.follower_id = n.recipient_id AND f.author_id = t.owner_id
                AND (f.track_id IS NULL OR f.track_id = t.id)) AS track_followed
 FROM notifications n

@@ -79,8 +79,15 @@ func TestNotify(t *testing.T) {
 	}
 
 	// Switches off: not created. Always-on kinds still are; Slop never names anyone; folding notifies once.
-	if err := s.UpdateSettings(ctx, me, Prefs{Follows: true}); err != nil {
-		t.Fatal(err)
+	if p := page(t, s, me).Prefs; p != (Prefs{true, true, true, true}) {
+		t.Fatalf("every switch starts on: %+v", p)
+	}
+	off := false
+	if p, err := s.UpdateSettings(ctx, me, PrefsChange{Reactions: &off}); err != nil || p != (Prefs{false, true, true, true}) {
+		t.Fatalf("only reactions change: %+v %v", p, err)
+	}
+	if p, err := s.UpdateSettings(ctx, me, PrefsChange{BookClubs: &off}); err != nil || p != (Prefs{false, true, true, false}) || page(t, s, me).Prefs != p {
+		t.Fatalf("book clubs saved: %+v %v", p, err)
 	}
 	react(3)
 	notify(Event{Kind: Slop, Recipient: id(1), PostID: "p", Reason: "filler text"})
@@ -96,31 +103,77 @@ func TestNotify(t *testing.T) {
 	}
 }
 
+func page(t *testing.T, s *Service, me *auth.Actor) *Page {
+	t.Helper()
+	pg, err := s.List(context.Background(), me, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return pg
+}
+
 func TestClubKinds(t *testing.T) {
 	pool := dbtest.Pool(t)
+	s := NewService(pool)
 	ctx := context.Background()
 	id := func(n int) string { return fmt.Sprintf("00000000-0000-0000-0000-0000000000%02d", n) }
-	for n := 1; n <= 3; n++ {
-		if _, err := pool.Exec(ctx, `INSERT INTO users (id, handle, display_name, color) VALUES ($1, $2, 'U', 'teal')`, id(n), fmt.Sprint("user", n)); err != nil {
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := pool.Exec(ctx, sql, args...); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := pool.Exec(ctx, `INSERT INTO tracks (id, owner_id, slug, title) VALUES ('t', $1, 't', 'T')`, id(1)); err != nil {
-		t.Fatal(err)
+	for n := 1; n <= 5; n++ {
+		exec(`INSERT INTO users (id, handle, display_name, color) VALUES ($1, $2, 'U', 'teal')`, id(n), fmt.Sprint("user", n))
 	}
-	for _, e := range []Event{
-		{Kind: ClubRequest, Recipient: id(1), Actor: id(2), TrackID: "t"},
-		{Kind: ClubRequest, Recipient: id(1), Actor: id(3), TrackID: "t"}, // joins the first
-		{Kind: ClubApproved, Recipient: id(2), Actor: id(1), TrackID: "t"},
-		{Kind: ClubRemoved, Recipient: id(2), Actor: id(1), TrackID: "t"},
-		{Kind: ChapterOpen, Recipient: id(2), TrackID: "t"},
-	} {
+	// User 1 hosts on track t; user 2 is a member on track m; chapter 2 is "Two".
+	exec(`INSERT INTO tracks (id, owner_id, slug, title) VALUES ('t', $1, 't', 'T'), ('m', $2, 'm', 'M')`, id(1), id(2))
+	exec(`INSERT INTO clubs (id, slug, host_id, title, question, starts_on, pace_days, cap, cover_path)
+	      VALUES ('c', 'book', $1, 'Book', 'Why?', '2027-01-04', 7, 30, 'covers/c.jpg')`, id(1))
+	exec(`INSERT INTO club_members (club_id, user_id, track_id) VALUES ('c', $1, 't'), ('c', $2, 'm')`, id(1), id(2))
+	exec(`INSERT INTO club_chapters (id, club_id, position, title) VALUES ('ch1', 'c', 1, 'One'), ('ch2', 'c', 2, 'Two')`)
+	notify := func(e Event) {
+		t.Helper()
 		if err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error { return Notify(ctx, tx, e) }); err != nil {
 			t.Fatalf("%s: %v", e.Kind, err)
 		}
 	}
-	var requests, all int
-	if err := pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE kind = 'club_request'), count(*) FROM notifications`).Scan(&requests, &all); err != nil || requests != 1 || all != 4 {
-		t.Fatalf("club requests %d, all %d: %v", requests, all, err)
+	for _, n := range []int{3, 4, 5, 4} { // 4 asks again: still counted once
+		notify(Event{Kind: ClubRequest, Recipient: id(1), Actor: id(n), TrackID: "t"})
+	}
+	notify(Event{Kind: ClubApproved, Recipient: id(2), Actor: id(1), TrackID: "t"})
+	notify(Event{Kind: ClubRemoved, Recipient: id(2), Actor: id(1), TrackID: "t"})
+	notify(Event{Kind: ChapterOpen, Recipient: id(2), TrackID: "m", Chapter: 2})
+
+	host := &auth.Actor{UserID: id(1)}
+	it := page(t, s, host).Items
+	if len(it) != 1 || it[0].Kind != ClubRequest || it[0].Count != 2 || it[0].Actors[0].ID != id(4) || it[0].Club.Full ||
+		*it[0].Club.CoverPath != "covers/c.jpg" {
+		t.Fatalf("three people asked: %+v %+v", it, it[0].Club)
+	}
+	it = page(t, s, &auth.Actor{UserID: id(2)}).Items
+	if len(it) != 3 || it[0].Kind != ChapterOpen || it[0].Chapter != 2 || it[0].ChapterTitle != "Two" || *it[0].Club.CoverPath != "covers/c.jpg" ||
+		it[1].Kind != ClubRemoved || it[1].Actors[0].ID != id(1) ||
+		it[2].Kind != ClubApproved || len(it[2].Actors) != 1 || it[2].Actors[0].ID != id(1) || it[2].Club.StartsOn != "2027-01-04" {
+		t.Fatalf("member notices: %+v", it)
+	}
+
+	// Full is worked out when the list is read: fill the read to its cap of 30.
+	exec(`INSERT INTO users (id, handle, display_name, color) SELECT gen_random_uuid(), 'filler' || g, 'U', 'teal' FROM generate_series(1, 28) g`)
+	exec(`INSERT INTO tracks (id, owner_id, slug, title) SELECT 'f' || handle, id, 'f', 'F' FROM users WHERE handle LIKE 'filler%'`)
+	exec(`INSERT INTO club_members (club_id, user_id, track_id) SELECT 'c', id, 'f' || handle FROM users WHERE handle LIKE 'filler%'`)
+	if it := page(t, s, host).Items; !it[0].Club.Full {
+		t.Fatalf("full now: %+v", it[0].Club)
+	}
+
+	// With book clubs off, none of the four kinds is created.
+	exec(`UPDATE users SET notify_book_clubs = false WHERE id = $1`, id(5))
+	notify(Event{Kind: ClubRequest, Recipient: id(5), Actor: id(3), TrackID: "t"})
+	notify(Event{Kind: ClubApproved, Recipient: id(5), Actor: id(1), TrackID: "t"})
+	notify(Event{Kind: ClubRemoved, Recipient: id(5), Actor: id(1), TrackID: "t"})
+	notify(Event{Kind: ChapterOpen, Recipient: id(5), TrackID: "t", Chapter: 1})
+	var n int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM notifications WHERE recipient_id = $1`, id(5)).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("book clubs off: %d notices, %v", n, err)
 	}
 }
