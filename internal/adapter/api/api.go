@@ -14,6 +14,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/orkhan-huseyn/kukijar/internal/feature/clubs"
+	"github.com/orkhan-huseyn/kukijar/internal/feature/comments"
 	"github.com/orkhan-huseyn/kukijar/internal/feature/discover"
 	"github.com/orkhan-huseyn/kukijar/internal/feature/drafts"
 	"github.com/orkhan-huseyn/kukijar/internal/feature/feed"
@@ -54,6 +55,7 @@ type Deps struct {
 	Drafts        *drafts.Service
 	Roadmaps      *roadmaps.Service
 	Clubs         *clubs.Service
+	Comments      *comments.Service
 }
 
 type Server struct{ Deps }
@@ -74,6 +76,7 @@ func New(d Deps) http.Handler {
 	s.draftRoutes(mux)
 	s.roadmapRoutes(mux)
 	s.clubRoutes(mux)
+	s.commentRoutes(mux)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		var allowed []string
 		for _, method := range []string{"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"} {

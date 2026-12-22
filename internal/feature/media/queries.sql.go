@@ -63,7 +63,7 @@ func (q *Queries) InsertImage(ctx context.Context, arg InsertImageParams) error 
 
 const staleImages = `-- name: StaleImages :many
 SELECT pi.id, pi.storage_path FROM post_images pi
-WHERE pi.post_id IS NULL AND pi.created_at < now() - interval '7 days'
+WHERE pi.post_id IS NULL AND pi.comment_id IS NULL AND pi.created_at < now() - interval '7 days'
   AND NOT EXISTS (SELECT 1 FROM drafts d WHERE d.author_id = pi.owner_id AND d.status = 'editing'
                   AND strpos(d.content::text, '"' || pi.id || '"') > 0)
 LIMIT 500
@@ -74,7 +74,7 @@ type StaleImagesRow struct {
 	StoragePath string
 }
 
-// Pictures older than a week that no kuki and no live draft uses.
+// Pictures older than a week that no kuki, no comment and no live draft uses.
 func (q *Queries) StaleImages(ctx context.Context) ([]StaleImagesRow, error) {
 	rows, err := q.db.Query(ctx, staleImages)
 	if err != nil {
