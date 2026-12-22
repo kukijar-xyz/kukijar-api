@@ -48,8 +48,15 @@ func TestComments(t *testing.T) {
 		t.Fatalf("unreact: %v", rx)
 	}
 	c.want(403, "PUT", "/api/v1/comments/"+id, amira, map[string]any{"content": chunk("not mine")})
-	if e := c.want(200, "PUT", "/api/v1/comments/"+id, tomas, map[string]any{"content": chunk("hello")}); e["edited"] != true {
+	if e := c.want(200, "PUT", "/api/v1/comments/"+id, tomas, map[string]any{"content": chunk("hello @amira")}); e["edited"] != true {
 		t.Fatalf("edit: %v", e)
+	}
+	n := items(c.want(200, "GET", "/api/v1/notifications", amira, nil), "items")
+	if len(n) == 0 || n[0].(map[string]any)["kind"] != "mention" || n[0].(map[string]any)["comment_id"] != id || n[0].(map[string]any)["excerpt"] != "hello @amira" {
+		t.Fatalf("mention wins over comment: %v", n)
+	}
+	if p := c.want(200, "PATCH", "/api/v1/notifications/settings", amira, map[string]any{"comments": false}); p["comments"] != false {
+		t.Fatalf("comments switch: %v", p)
 	}
 	c.want(204, "DELETE", "/api/v1/comments/"+id, amira, nil) // the kuki's author removes it; a placeholder stays
 	if p := items(c.want(200, "GET", path, "", nil), "items")[0].(map[string]any); p["state"] != "removed" || p["author"] != nil {

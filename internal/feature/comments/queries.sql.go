@@ -39,11 +39,12 @@ func (q *Queries) CommentForWrite(ctx context.Context, id string) (CommentForWri
 }
 
 const commentsBy = `-- name: CommentsBy :many
-SELECT id, parent_id FROM comments WHERE author_id = $1 ORDER BY parent_id IS NULL, id
+SELECT id, post_id, parent_id FROM comments WHERE author_id = $1 ORDER BY parent_id IS NULL, id
 `
 
 type CommentsByRow struct {
 	ID       string
+	PostID   string
 	ParentID *string
 }
 
@@ -57,7 +58,7 @@ func (q *Queries) CommentsBy(ctx context.Context, authorID *string) ([]CommentsB
 	var items []CommentsByRow
 	for rows.Next() {
 		var i CommentsByRow
-		if err := rows.Scan(&i.ID, &i.ParentID); err != nil {
+		if err := rows.Scan(&i.ID, &i.PostID, &i.ParentID); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -526,4 +527,28 @@ type UpsertReactionParams struct {
 func (q *Queries) UpsertReaction(ctx context.Context, arg UpsertReactionParams) error {
 	_, err := q.db.Exec(ctx, upsertReaction, arg.UserID, arg.CommentID, arg.Kind)
 	return err
+}
+
+const usersByHandles = `-- name: UsersByHandles :many
+SELECT id FROM users WHERE lower(handle) = ANY($1::text[])
+`
+
+func (q *Queries) UsersByHandles(ctx context.Context, handles []string) ([]string, error) {
+	rows, err := q.db.Query(ctx, usersByHandles, handles)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }

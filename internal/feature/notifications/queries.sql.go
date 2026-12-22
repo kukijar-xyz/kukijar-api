@@ -82,6 +82,31 @@ func (q *Queries) DeleteEmpty(ctx context.Context, arg DeleteEmptyParams) error 
 	return err
 }
 
+const deleteEmptyGroup = `-- name: DeleteEmptyGroup :exec
+DELETE FROM notifications
+WHERE kind = $1 AND group_key = $2::text AND (actor_ids = '{}' OR comment_id IS NULL)
+`
+
+type DeleteEmptyGroupParams struct {
+	Kind     string
+	GroupKey string
+}
+
+// A comment or reply row with nobody left in it, or no comment left to show, goes away.
+func (q *Queries) DeleteEmptyGroup(ctx context.Context, arg DeleteEmptyGroupParams) error {
+	_, err := q.db.Exec(ctx, deleteEmptyGroup, arg.Kind, arg.GroupKey)
+	return err
+}
+
+const deleteMentions = `-- name: DeleteMentions :exec
+DELETE FROM notifications WHERE kind = 'mention' AND comment_id = $1
+`
+
+func (q *Queries) DeleteMentions(ctx context.Context, commentID *string) error {
+	_, err := q.db.Exec(ctx, deleteMentions, commentID)
+	return err
+}
+
 const exists = `-- name: Exists :one
 SELECT EXISTS (SELECT 1 FROM notifications WHERE recipient_id = $1 AND kind = $2 AND post_id = $3)
 `
@@ -113,8 +138,8 @@ func (q *Queries) HasUnseen(ctx context.Context, recipientID string) (bool, erro
 }
 
 const insert = `-- name: Insert :exec
-INSERT INTO notifications (id, recipient_id, kind, group_key, actor_ids, post_id, track_id, data)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+INSERT INTO notifications (id, recipient_id, kind, group_key, actor_ids, post_id, track_id, comment_id, data)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 `
 
 type InsertParams struct {
@@ -125,6 +150,7 @@ type InsertParams struct {
 	ActorIds    []string
 	PostID      *string
 	TrackID     *string
+	CommentID   *string
 	Data        []byte
 }
 
@@ -137,13 +163,14 @@ func (q *Queries) Insert(ctx context.Context, arg InsertParams) error {
 		arg.ActorIds,
 		arg.PostID,
 		arg.TrackID,
+		arg.CommentID,
 		arg.Data,
 	)
 	return err
 }
 
 const list = `-- name: List :many
-SELECT n.id, n.kind, n.actor_ids, n.has_more, n.post_id, n.data, n.updated_at,
+SELECT n.id, n.kind, n.actor_ids, n.has_more, n.post_id, n.data, n.updated_at, n.comment_id, COALESCE(co.body_html, '')::text AS comment_html,
        COALESCE(c.body_html, '')::text AS post_html, COALESCE(p.slug, '')::text AS post_slug, COALESCE(p.title, '')::text AS post_title,
        COALESCE(t.id, '')::text AS track_id, COALESCE(t.title, '')::text AS track_title,
        COALESCE(t.slug, '')::text AS track_slug, COALESCE(o.handle, '')::text AS track_handle,
@@ -162,6 +189,7 @@ LEFT JOIN users o ON o.id = t.owner_id
 LEFT JOIN follow_prompts fp ON fp.follower_id = n.recipient_id AND fp.track_id = n.track_id
 LEFT JOIN club_members cm ON cm.track_id = n.track_id -- club notices carry the host's club track
 LEFT JOIN clubs cl ON cl.id = cm.club_id
+LEFT JOIN comments co ON co.id = n.comment_id
 WHERE n.recipient_id = $1 AND p.deleted_at IS NULL AND (n.updated_at, n.id) < ($3::timestamptz, $4::text)
 ORDER BY n.updated_at DESC, n.id DESC
 LIMIT $2
@@ -182,6 +210,8 @@ type ListRow struct {
 	PostID            *string
 	Data              []byte
 	UpdatedAt         time.Time
+	CommentID         *string
+	CommentHtml       string
 	PostHtml          string
 	PostSlug          string
 	PostTitle         string
@@ -221,6 +251,8 @@ func (q *Queries) List(ctx context.Context, arg ListParams) ([]ListRow, error) {
 			&i.PostID,
 			&i.Data,
 			&i.UpdatedAt,
+			&i.CommentID,
+			&i.CommentHtml,
 			&i.PostHtml,
 			&i.PostSlug,
 			&i.PostTitle,
@@ -262,7 +294,7 @@ func (q *Queries) MarkSeen(ctx context.Context, arg MarkSeenParams) error {
 }
 
 const prefs = `-- name: Prefs :one
-SELECT notifications_seen_at, notify_reactions, notify_follows, notify_new_tracks, notify_book_clubs, now()::timestamptz AS now FROM users WHERE id = $1
+SELECT notifications_seen_at, notify_reactions, notify_follows, notify_new_tracks, notify_book_clubs, notify_comments, now()::timestamptz AS now FROM users WHERE id = $1
 `
 
 type PrefsRow struct {
@@ -271,6 +303,7 @@ type PrefsRow struct {
 	NotifyFollows       bool
 	NotifyNewTracks     bool
 	NotifyBookClubs     bool
+	NotifyComments      bool
 	Now                 time.Time
 }
 
@@ -284,6 +317,7 @@ func (q *Queries) Prefs(ctx context.Context, id string) (PrefsRow, error) {
 		&i.NotifyFollows,
 		&i.NotifyNewTracks,
 		&i.NotifyBookClubs,
+		&i.NotifyComments,
 		&i.Now,
 	)
 	return i, err
@@ -302,17 +336,24 @@ func (q *Queries) Prune(ctx context.Context, updatedAt time.Time) (int64, error)
 }
 
 const regroup = `-- name: Regroup :exec
-UPDATE notifications SET actor_ids = $2, has_more = $3, updated_at = now() WHERE id = $1
+UPDATE notifications SET actor_ids = $2, has_more = $3, comment_id = $4, updated_at = now() WHERE id = $1
 `
 
 type RegroupParams struct {
-	ID       string
-	ActorIds []string
-	HasMore  bool
+	ID        string
+	ActorIds  []string
+	HasMore   bool
+	CommentID *string
 }
 
+// comment_id moves to the newest comment, so the excerpt shows it.
 func (q *Queries) Regroup(ctx context.Context, arg RegroupParams) error {
-	_, err := q.db.Exec(ctx, regroup, arg.ID, arg.ActorIds, arg.HasMore)
+	_, err := q.db.Exec(ctx, regroup,
+		arg.ID,
+		arg.ActorIds,
+		arg.HasMore,
+		arg.CommentID,
+	)
 	return err
 }
 
@@ -339,13 +380,64 @@ func (q *Queries) RemoveActor(ctx context.Context, arg RemoveActorParams) error 
 	return err
 }
 
+const removeCommenter = `-- name: RemoveCommenter :exec
+UPDATE notifications n SET actor_ids = array_remove(n.actor_ids, $1::uuid)
+WHERE n.kind = $2 AND n.group_key = $3::text AND $1::uuid = ANY(n.actor_ids)
+  AND NOT EXISTS (SELECT 1 FROM comments c
+                  WHERE c.author_id = $1::uuid AND c.id <> $4::text AND c.state = 'live'
+                    AND CASE WHEN n.kind = 'comment' THEN c.post_id = n.group_key AND c.parent_id IS NULL
+                             ELSE c.parent_id = n.group_key END)
+`
+
+type RemoveCommenterParams struct {
+	Writer    string
+	Kind      string
+	GroupKey  string
+	CommentID string
+}
+
+// Takes the writer of an erased comment out of the group's rows, unless another live comment of theirs is in it.
+// A comment group is a kuki's level 1 comments; a reply group is one thread's replies.
+func (q *Queries) RemoveCommenter(ctx context.Context, arg RemoveCommenterParams) error {
+	_, err := q.db.Exec(ctx, removeCommenter,
+		arg.Writer,
+		arg.Kind,
+		arg.GroupKey,
+		arg.CommentID,
+	)
+	return err
+}
+
+const repoint = `-- name: Repoint :exec
+UPDATE notifications n SET comment_id = (
+    SELECT c.id FROM comments c
+    WHERE c.id <> $1::text AND c.state = 'live' AND c.author_id <> n.recipient_id
+      AND CASE WHEN n.kind = 'comment' THEN c.post_id = n.group_key AND c.parent_id IS NULL
+               ELSE c.parent_id = n.group_key END
+    ORDER BY c.id DESC LIMIT 1)
+WHERE n.kind = $2 AND n.group_key = $3::text AND n.comment_id = $1::text
+`
+
+type RepointParams struct {
+	CommentID string
+	Kind      string
+	GroupKey  string
+}
+
+// Rows that showed the erased comment show the group's newest other live comment instead (NULL when none is left).
+func (q *Queries) Repoint(ctx context.Context, arg RepointParams) error {
+	_, err := q.db.Exec(ctx, repoint, arg.CommentID, arg.Kind, arg.GroupKey)
+	return err
+}
+
 const setPrefs = `-- name: SetPrefs :one
 UPDATE users SET notify_reactions = COALESCE($2, notify_reactions),
                  notify_follows = COALESCE($3, notify_follows),
                  notify_new_tracks = COALESCE($4, notify_new_tracks),
-                 notify_book_clubs = COALESCE($5, notify_book_clubs)
+                 notify_book_clubs = COALESCE($5, notify_book_clubs),
+                 notify_comments = COALESCE($6, notify_comments)
 WHERE id = $1
-RETURNING notify_reactions, notify_follows, notify_new_tracks, notify_book_clubs
+RETURNING notify_reactions, notify_follows, notify_new_tracks, notify_book_clubs, notify_comments
 `
 
 type SetPrefsParams struct {
@@ -354,6 +446,7 @@ type SetPrefsParams struct {
 	Follows   pgtype.Bool
 	NewTracks pgtype.Bool
 	BookClubs pgtype.Bool
+	Comments  pgtype.Bool
 }
 
 type SetPrefsRow struct {
@@ -361,6 +454,7 @@ type SetPrefsRow struct {
 	NotifyFollows   bool
 	NotifyNewTracks bool
 	NotifyBookClubs bool
+	NotifyComments  bool
 }
 
 // A switch left NULL keeps its value.
@@ -371,6 +465,7 @@ func (q *Queries) SetPrefs(ctx context.Context, arg SetPrefsParams) (SetPrefsRow
 		arg.Follows,
 		arg.NewTracks,
 		arg.BookClubs,
+		arg.Comments,
 	)
 	var i SetPrefsRow
 	err := row.Scan(
@@ -378,6 +473,7 @@ func (q *Queries) SetPrefs(ctx context.Context, arg SetPrefsParams) (SetPrefsRow
 		&i.NotifyFollows,
 		&i.NotifyNewTracks,
 		&i.NotifyBookClubs,
+		&i.NotifyComments,
 	)
 	return i, err
 }

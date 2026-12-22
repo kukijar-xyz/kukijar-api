@@ -178,7 +178,7 @@ func TestReads(t *testing.T) {
 	if s := c.want(200, "GET", "/api/v1/me", tomas, nil)["notification_settings"].(map[string]any); s["book_clubs"] != true {
 		t.Fatalf("default: %v", s)
 	}
-	if s := c.want(200, "PATCH", "/api/v1/notifications/settings", tomas, map[string]bool{"book_clubs": false}); fmt.Sprint(s) != "map[book_clubs:false follows:true new_tracks:true reactions:true]" {
+	if s := c.want(200, "PATCH", "/api/v1/notifications/settings", tomas, map[string]bool{"book_clubs": false}); fmt.Sprint(s) != "map[book_clubs:false comments:true follows:true new_tracks:true reactions:true]" {
 		t.Fatalf("patched: %v", s)
 	}
 	if s := c.want(200, "GET", "/api/v1/notifications", tomas, nil)["settings"].(map[string]any); s["book_clubs"] != false {

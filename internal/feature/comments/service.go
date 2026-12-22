@@ -76,9 +76,11 @@ func (s *Service) Create(ctx context.Context, actor *auth.Actor, postID string, 
 	id := ulid.Make().String()
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		q := s.q.WithTx(tx)
-		if _, err := q.PostAuthor(ctx, postID); err != nil {
+		kukiAuthor, err := q.PostAuthor(ctx, postID)
+		if err != nil {
 			return notFound(err)
 		}
+		var threadAuthor *string
 		if parentID != nil {
 			p, err := q.CommentForWrite(ctx, *parentID) // locks it, so a delete can't erase it under the reply
 			if err != nil {
@@ -90,6 +92,7 @@ func (s *Service) Create(ctx context.Context, actor *auth.Actor, postID string, 
 			if p.ParentID != nil {
 				return apperr.Invalid("parent_id", "You can reply to a comment, not to a reply")
 			}
+			threadAuthor = p.AuthorID
 		}
 		js, err := json.Marshal(c)
 		if err != nil {
@@ -99,7 +102,10 @@ func (s *Service) Create(ctx context.Context, actor *auth.Actor, postID string, 
 			Content: js, BodyMd: md, BodyHtml: html}); err != nil {
 			return err
 		}
-		return link(ctx, q, id, actor.UserID, images)
+		if err := link(ctx, q, id, actor.UserID, images); err != nil {
+			return err
+		}
+		return notify(ctx, tx, q, id, postID, kukiAuthor, parentID, threadAuthor, html, actor.UserID)
 	})
 	if err != nil {
 		return Comment{}, err
@@ -168,7 +174,7 @@ func (s *Service) Delete(ctx context.Context, actor *auth.Actor, id string) erro
 		default:
 			return apperr.ErrForbidden
 		}
-		return erase(ctx, q, id, w.ParentID, state)
+		return erase(ctx, tx, q, id, w.PostID, w.ParentID, *w.AuthorID, state)
 	})
 }
 
@@ -181,7 +187,7 @@ func (s *Service) DeleteAllBy(ctx context.Context, tx pgx.Tx, userID string) err
 		return err
 	}
 	for _, r := range rows {
-		if err := erase(ctx, q, r.ID, r.ParentID, "deleted"); err != nil {
+		if err := erase(ctx, tx, q, r.ID, r.PostID, r.ParentID, userID, "deleted"); err != nil {
 			return err
 		}
 	}
@@ -189,8 +195,11 @@ func (s *Service) DeleteAllBy(ctx context.Context, tx pgx.Tx, userID string) err
 }
 
 // erase keeps a comment with replies as an empty placeholder and deletes anything else for real,
-// taking an empty placeholder above it along. No copy of the content is kept.
-func erase(ctx context.Context, q *Queries, id string, parentID *string, state string) error {
+// taking an empty placeholder above it along. No copy of the content is kept, nor a notice of it.
+func erase(ctx context.Context, tx pgx.Tx, q *Queries, id, postID string, parentID *string, writer, state string) error {
+	if err := retract(ctx, tx, id, postID, parentID, writer); err != nil { // before the row goes: see RetractComment
+		return err
+	}
 	if parentID == nil {
 		has, err := q.HasReplies(ctx, &id)
 		if err != nil {

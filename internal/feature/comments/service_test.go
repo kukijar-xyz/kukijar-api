@@ -369,6 +369,8 @@ func TestReactions(t *testing.T) {
 		f.pool.QueryRow(ctx, "SELECT string_agg(trust::text || probation::text, ',' ORDER BY id) FROM users").Scan(out)
 	}
 	trust(&trustBefore)
+	var notesBefore, notes int
+	f.pool.QueryRow(ctx, "SELECT count(*) FROM notifications").Scan(&notesBefore)
 
 	if _, err := f.s.React(ctx, f.b, top.ID, "slop"); !invalid(err) {
 		t.Fatalf("slop on a comment: %v", err)
@@ -396,10 +398,9 @@ func TestReactions(t *testing.T) {
 	}
 
 	trust(&trustAfter)
-	var notes int
 	f.pool.QueryRow(ctx, "SELECT count(*) FROM notifications").Scan(&notes)
-	if trustBefore != trustAfter || notes != 0 {
-		t.Fatalf("comment reactions changed trust (%s → %s) or notified (%d)", trustBefore, trustAfter, notes)
+	if trustBefore != trustAfter || notes != notesBefore {
+		t.Fatalf("comment reactions changed trust (%s → %s) or notified (%d → %d)", trustBefore, trustAfter, notesBefore, notes)
 	}
 
 	// A placeholder loses its reactions and takes no new ones.
