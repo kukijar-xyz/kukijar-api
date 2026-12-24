@@ -23,7 +23,7 @@ info:
     be shown as is; `field` names the input it is about (422 only).
 
     **HTML.** Kuki chunks and excerpts are sanitized HTML made by the server; clients send content (see Content), never HTML.
-    Images in them are linked as `/media/…`, relative to the API host. Avatar URLs are absolute.
+    Images in them are linked as `/media/…`, served by the site (kukijar-web), not the API. Avatar and cover URLs are absolute, on the site.
 
     **Browsers.** CORS allows only FRONTEND_URL, with Authorization, Content-Type and X-Timezone
     headers; preflight returns 204 (403 for other origins, methods or headers). Cookies do not
@@ -647,7 +647,7 @@ paths:
                 type: object
                 properties:
                   id: { type: string, description: Goes in a picture attachment's image_id. }
-                  url: { type: string, description: "/media/… relative to the API host; only its author can load it until it's in a kuki" }
+                  url: { type: string, description: "/media/… on the site (kukijar-web); only its author can load it until it's in a kuki" }
                   width: { type: integer }
                   height: { type: integer }
         "401": { $ref: "#/components/responses/Error" }
@@ -1902,7 +1902,7 @@ components:
         image_urls:
           type: object
           additionalProperties: { type: string }
-          description: The author only. Each picture id in the content to its /media/ path, relative to the API host. Absent without pictures.
+          description: The author only. Each picture id in the content to its /media/ path, on the site (kukijar-web). Absent without pictures.
 
     PostLink:
       type: object
@@ -2048,7 +2048,7 @@ components:
         revision: { type: integer }
         status: { type: string, enum: [editing, posted] }
         post_id: { type: [string, "null"], description: The kuki, once posted. }
-        image_urls: { type: object, additionalProperties: { type: string }, description: Each picture id in content to its /media/ path, relative to the API host. }
+        image_urls: { type: object, additionalProperties: { type: string }, description: Each picture id in content to its /media/ path, on the site (kukijar-web). }
 
     Roadmap:
       type: object

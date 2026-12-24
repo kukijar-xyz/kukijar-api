@@ -30,7 +30,7 @@ func (s *Server) mediaURL(path *string) *string {
 	if path == nil || *path == "" {
 		return nil
 	}
-	u := s.Cfg.AppURL + storage.PublicPrefix + *path
+	u := s.Cfg.PublicURL() + storage.PublicPrefix + *path // kukijar-web serves /media/, not the API
 	return &u
 }
 
