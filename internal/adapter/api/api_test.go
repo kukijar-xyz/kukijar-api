@@ -74,7 +74,7 @@ func items(m map[string]any, key string) []any { l, _ := m[key].([]any); return 
 // newAPI is the API on a fresh test database.
 func newAPI(t *testing.T) (client, *auth.Verifier, *pgxpool.Pool) {
 	pool := dbtest.Pool(t)
-	cfg := config.Config{AppURL: "https://kuki.test", SessionSecret: "k"}
+	cfg := config.Config{AppURL: "https://api.kuki.test", FrontendURL: "https://kuki.test", SessionSecret: "k"} // separate hosts, as in production
 	v := auth.NewVerifier(cfg.SessionSecret)
 	us := users.NewService(pool)
 	ps := posts.NewService(pool, us, markdown.New("/media/"))
