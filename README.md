@@ -35,6 +35,8 @@ the earlier local setup, update your local database URL from `.env.example`. The
   absolute media URLs use this origin.
 - `FRONTEND_URL`: Next.js origin, such as `https://example.com`. Shared links and browser OAuth
   return URLs use it; CORS allows this exact origin. Defaults to `APP_URL` for same-origin proxies.
+- `MCP_URL`: optional MCP server origin, such as `https://mcp.kukijar.xyz`. A sign-in started with
+  `?return=mcp` returns its code to `{MCP_URL}/oauth/callback`. Empty turns this off. Set it on Railway.
 - `SESSION_COOKIE_SECRET`: existing signing secret; keep it unchanged to preserve valid tokens.
   Despite the legacy environment variable name, API authentication uses Bearer tokens only.
 - `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`: set all

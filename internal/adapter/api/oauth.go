@@ -13,6 +13,7 @@ import (
 
 const cookiePKCE = "kk_pkce"
 const cookieChallenge = "kk_challenge"
+const cookieReturn = "kk_return"
 
 func (s *Server) flowCookie(w http.ResponseWriter, name, value string, age int) {
 	http.SetCookie(w, &http.Cookie{Name: name, Value: value, Path: "/auth/", MaxAge: age,
@@ -29,6 +30,7 @@ func (s *Server) oauthReady(w http.ResponseWriter, r *http.Request) bool {
 }
 
 // oauthStart uses a fixed return URL; a client-supplied redirect can never receive a sign-in code.
+// ?return=mcp picks the second fixed one, the MCP server's, when MCP_URL is set.
 func (s *Server) oauthStart(w http.ResponseWriter, r *http.Request) {
 	if !s.oauthReady(w, r) {
 		return
@@ -39,9 +41,15 @@ func (s *Server) oauthStart(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 422, "invalid", "Send an S256 PKCE challenge.", "code_challenge")
 		return
 	}
+	ret := r.URL.Query().Get("return")
+	if ret != "" && (ret != "mcp" || s.Cfg.MCPURL == "") {
+		writeErr(w, 422, "invalid", "Unknown return.", "return")
+		return
+	}
 	verifier, state := auth.NewPKCE()
 	s.flowCookie(w, cookiePKCE, verifier, 900)
 	s.flowCookie(w, cookieChallenge, challenge, 900)
+	s.flowCookie(w, cookieReturn, ret, 900) // also when empty: replaces a "mcp" left by an abandoned MCP sign-in
 	http.Redirect(w, r, s.Auth.AuthorizeURL(r.PathValue("provider"), s.callbackURL(r), state), http.StatusSeeOther)
 }
 
@@ -55,7 +63,8 @@ func (s *Server) oauthCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	verifier, ve := r.Cookie(cookiePKCE)
 	challenge, ce := r.Cookie(cookieChallenge)
-	for _, name := range []string{cookiePKCE, cookieChallenge} {
+	ret, _ := r.Cookie(cookieReturn)
+	for _, name := range []string{cookiePKCE, cookieChallenge, cookieReturn} {
 		s.flowCookie(w, name, "", -1)
 	}
 	if ve != nil || ce != nil || verifier.Value == "" || challenge.Value == "" ||
@@ -64,6 +73,9 @@ func (s *Server) oauthCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	back := s.Cfg.PublicURL() + "/auth/callback"
+	if ret != nil && ret.Value == "mcp" && s.Cfg.MCPURL != "" {
+		back = s.Cfg.MCPURL + "/oauth/callback"
+	}
 	finish := func(key, value string) {
 		u, err := url.Parse(back)
 		if err != nil {
