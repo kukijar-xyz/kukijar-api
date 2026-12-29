@@ -10,6 +10,7 @@ import (
 type Config struct {
 	AppURL         string
 	FrontendURL    string // Next.js origin; share links, browser OAuth return and CORS
+	MCPURL         string // MCP server origin: the second fixed OAuth return, for ?return=mcp; empty turns it off
 	Port           string
 	DatabaseURL    string
 	BucketEndpoint string // S3-compatible bucket for images; Railway bucket → Credentials
@@ -30,6 +31,7 @@ func Load() (Config, error) {
 	c := Config{
 		AppURL:         strings.TrimRight(os.Getenv("APP_URL"), "/"),
 		FrontendURL:    strings.TrimRight(os.Getenv("FRONTEND_URL"), "/"),
+		MCPURL:         strings.TrimRight(os.Getenv("MCP_URL"), "/"),
 		Port:           env("PORT", "8080"),
 		DatabaseURL:    os.Getenv("DATABASE_URL"),
 		BucketEndpoint: os.Getenv("BUCKET_ENDPOINT"),
@@ -51,7 +53,10 @@ func Load() (Config, error) {
 	if c.FrontendURL == "" {
 		c.FrontendURL = c.AppURL
 	}
-	for name, raw := range map[string]string{"APP_URL": c.AppURL, "FRONTEND_URL": c.FrontendURL} {
+	for name, raw := range map[string]string{"APP_URL": c.AppURL, "FRONTEND_URL": c.FrontendURL, "MCP_URL": c.MCPURL} {
+		if raw == "" && name == "MCP_URL" {
+			continue
+		}
 		u, err := url.Parse(raw)
 		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" {
 			return c, fmt.Errorf("%s must be an http(s) origin without a path, query or fragment", name)

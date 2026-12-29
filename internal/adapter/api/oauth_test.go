@@ -38,7 +38,7 @@ func TestOAuthFlow(t *testing.T) {
 	}))
 	defer fake.Close()
 
-	cfg := config.Config{AppURL: "http://app", FrontendURL: "https://frontend.test", SessionSecret: "k"}
+	cfg := config.Config{AppURL: "http://app", FrontendURL: "https://frontend.test", MCPURL: "https://mcp.test", SessionSecret: "k"}
 	verifier := auth.NewVerifier(cfg.SessionSecret)
 	d := Deps{Cfg: cfg, Auth: auth.NewTestClient(fake.URL), Verifier: verifier,
 		Users: users.NewService(dbtest.Pool(t))}
@@ -91,6 +91,25 @@ func TestOAuthFlow(t *testing.T) {
 			t.Fatalf("token response: %v", out)
 		}
 		return actor
+	}
+
+	// ?return=mcp sends the code to the MCP server. The next sign-in without it replaces the cookie.
+	callback := func(query string) *url.URL {
+		res := do(httptest.NewRequest("GET", "/auth/github?code_challenge="+clientChallenge+query, nil), nil)
+		state := res.Header.Get("Location")
+		u, _ := url.Parse(state)
+		res = do(httptest.NewRequest("GET", "/auth/github/callback?code=good&state="+u.Query().Get("state"), nil), res.Cookies())
+		back, _ := url.Parse(res.Header.Get("Location"))
+		return back
+	}
+	if back := callback("&return=mcp"); back.Host != "mcp.test" || back.Path != "/oauth/callback" || back.Query().Get("code") == "" {
+		t.Fatalf("mcp return: %v", back)
+	}
+	if back := callback(""); back.Host != "frontend.test" {
+		t.Fatalf("web sign-in after mcp: %v", back)
+	}
+	if res := do(httptest.NewRequest("GET", "/auth/github?code_challenge="+clientChallenge+"&return=https://evil.test", nil), nil); res.StatusCode != 422 {
+		t.Fatalf("unknown return: %d", res.StatusCode)
 	}
 
 	gh := signIn("github")

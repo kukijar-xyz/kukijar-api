@@ -43,4 +43,13 @@ func TestFrontendOrigin(t *testing.T) {
 			t.Fatalf("accepted origin %s", origin)
 		}
 	}
+	t.Setenv("FRONTEND_URL", "")
+	t.Setenv("MCP_URL", "https://mcp.test/")
+	if c, err := Load(); err != nil || c.MCPURL != "https://mcp.test" {
+		t.Fatalf("MCP_URL: %q %v", c.MCPURL, err)
+	}
+	t.Setenv("MCP_URL", "https://mcp.test/oauth")
+	if _, err := Load(); err == nil {
+		t.Fatal("accepted MCP_URL with a path")
+	}
 }

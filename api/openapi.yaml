@@ -78,6 +78,7 @@ paths:
       parameters:
         - { name: provider, in: path, required: true, schema: { type: string, enum: [github, google] } }
         - { name: code_challenge, in: query, required: true, schema: { type: string }, description: Next.js S256 challenge; returns to FRONTEND_URL/auth/callback }
+        - { name: return, in: query, schema: { type: string, enum: [mcp] }, description: "mcp: return to MCP_URL/oauth/callback instead (the MCP server's sign-in). 422 when MCP_URL is not set." }
       responses:
         "303": { description: Provider redirect with short-lived HttpOnly SameSite=Lax flow cookies, headers: { Location: { schema: { type: string, format: uri } } } }
         "404": { $ref: "#/components/responses/Error" }
